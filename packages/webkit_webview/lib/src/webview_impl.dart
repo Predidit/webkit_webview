@@ -1,0 +1,171 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'cookie.dart';
+import 'webview.dart';
+
+/// A [WebkitWebview] driven through the plugin's method channel; one per native web view.
+class WebkitWebviewImpl extends WebkitWebview {
+  WebkitWebviewImpl(this.viewId, this._channel);
+
+  final int viewId;
+
+  final MethodChannel _channel;
+
+  bool _closed = false;
+
+  final Completer<void> _closeCompleter = Completer<void>();
+
+  final ValueNotifier<bool> _isNavigating = ValueNotifier<bool>(false);
+
+  WebkitHistoryChangedCallback? _onHistoryChanged;
+
+  WebkitUrlRequestCallback? _onUrlRequestCallback;
+
+  final Set<WebkitMessageCallback> _onWebMessageReceivedCallbacks = <WebkitMessageCallback>{};
+
+  WebkitProcessTerminatedCallback? _onWebProcessTerminated;
+
+  /// Whether the webview has been closed.
+  bool get isClosed => _closed;
+
+  // Events sent by the native side.
+
+  void onClosed() {
+    if (_closed) return;
+    _closed = true;
+    _isNavigating.value = false;
+    _closeCompleter.complete();
+  }
+
+  void onHistoryChanged(bool canGoBack, bool canGoForward) {
+    _onHistoryChanged?.call(canGoBack, canGoForward);
+  }
+
+  void onNavigationStarted() {
+    _isNavigating.value = true;
+  }
+
+  void onNavigationCompleted() {
+    _isNavigating.value = false;
+  }
+
+  void onUrlRequested(String url) {
+    _onUrlRequestCallback?.call(url);
+  }
+
+  void onWebMessageReceived(String message) {
+    for (final callback in List<WebkitMessageCallback>.of(_onWebMessageReceivedCallbacks)) {
+      callback(message);
+    }
+  }
+
+  void onWebProcessTerminated(WebkitProcessTerminationReason reason) {
+    // The load in progress, if any, will never finish.
+    _isNavigating.value = false;
+    _onWebProcessTerminated?.call(reason);
+  }
+
+  // WebkitWebview interface.
+
+  @override
+  Future<void> get onClose => _closeCompleter.future;
+
+  @override
+  ValueListenable<bool> get isNavigating => _isNavigating;
+
+  Map<String, Object?> _args([Map<String, Object?>? args]) => <String, Object?>{
+    'viewId': viewId,
+    ...?args,
+  };
+
+  /// Fire-and-forget calls: once the webview is closed they have nothing left to act on, so
+  /// failures are ignored then.
+  void _send(String method, [Map<String, Object?>? args]) {
+    _channel.invokeMethod<void>(method, _args(args)).catchError((Object error, StackTrace stack) {
+      if (_closed) return;
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack, library: 'webkit_webview'),
+      );
+    });
+  }
+
+  @override
+  void launch(String url) => _send('launch', <String, Object?>{'url': url});
+
+  @override
+  void addScriptToExecuteOnDocumentCreated(String javaScript) {
+    assert(javaScript.trim().isNotEmpty);
+    _send('addScriptToExecuteOnDocumentCreated', <String, Object?>{'javaScript': javaScript});
+  }
+
+  @override
+  Future<void> setApplicationNameForUserAgent(String applicationName) {
+    return _channel.invokeMethod<void>(
+      'setApplicationNameForUserAgent',
+      _args(<String, Object?>{'applicationName': applicationName}),
+    );
+  }
+
+  @override
+  Future<void> back() => _channel.invokeMethod<void>('back', _args());
+
+  @override
+  Future<void> forward() => _channel.invokeMethod<void>('forward', _args());
+
+  @override
+  Future<void> reload() => _channel.invokeMethod<void>('reload', _args());
+
+  @override
+  Future<void> stop() => _channel.invokeMethod<void>('stop', _args());
+
+  @override
+  void setOnHistoryChangedCallback(WebkitHistoryChangedCallback? callback) {
+    _onHistoryChanged = callback;
+  }
+
+  @override
+  void setOnUrlRequestCallback(WebkitUrlRequestCallback? callback) {
+    _onUrlRequestCallback = callback;
+  }
+
+  @override
+  void addOnWebMessageReceivedCallback(WebkitMessageCallback callback) {
+    _onWebMessageReceivedCallbacks.add(callback);
+  }
+
+  @override
+  void removeOnWebMessageReceivedCallback(WebkitMessageCallback callback) {
+    _onWebMessageReceivedCallbacks.remove(callback);
+  }
+
+  @override
+  void setOnWebProcessTerminatedCallback(WebkitProcessTerminatedCallback? callback) {
+    _onWebProcessTerminated = callback;
+  }
+
+  @override
+  void close() {
+    if (_closed) return;
+    _send('close');
+  }
+
+  @override
+  Future<String?> evaluateJavaScript(String javaScript) {
+    return _channel.invokeMethod<String>(
+      'evaluateJavaScript',
+      _args(<String, Object?>{'javaScriptString': javaScript}),
+    );
+  }
+
+  @override
+  Future<List<WebkitCookie>> getAllCookies() async {
+    final result = await _channel.invokeListMethod<Map<Object?, Object?>>('getAllCookies', _args());
+    return result
+            ?.map((Map<Object?, Object?> e) => WebkitCookie.fromJson(e.cast<String, dynamic>()))
+            .toList() ??
+        <WebkitCookie>[];
+  }
+}

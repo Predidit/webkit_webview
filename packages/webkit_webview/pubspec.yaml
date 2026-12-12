@@ -1,0 +1,30 @@
+name: webkit_webview
+description: "WebKitGTK webviews for Flutter on Linux: in their own window, headless (with media autoplay and rendering as if shown), or embedded in the Flutter UI with webkit_webview_wayland_view."
+version: 0.1.0
+repository: https://github.com/Predidit/webkit_webview/tree/main/packages/webkit_webview
+issue_tracker: https://github.com/Predidit/webkit_webview/issues
+topics:
+  - linux
+  - webview
+  - webkit
+  - headless
+
+environment:
+  sdk: ^3.8.0
+  flutter: '>=3.32.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      linux:
+        pluginClass: WebkitWebviewPlugin

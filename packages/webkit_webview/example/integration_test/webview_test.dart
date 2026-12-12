@@ -1,0 +1,222 @@
+// End-to-end tests of webkit_webview against the local test site (lib/test_site.dart).
+//
+// Run on a Linux desktop with WebKitGTK and GStreamer (VP8/Vorbis) installed:
+//   cd example && flutter test integration_test -d linux
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:webkit_webview/webkit_webview.dart';
+import 'package:webkit_webview_example/capture_scripts.dart';
+import 'package:webkit_webview_example/test_site.dart';
+
+/// Waits for [condition], failing with [what] after [timeout].
+Future<void> waitFor(
+  FutureOr<bool> Function() condition,
+  String Function() what, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!await condition()) {
+    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for ${what()}');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
+Future<Map<String, Object?>> report(WebkitWebview webview) async {
+  final json = await webview.evaluateJavaScript('window.report ? window.report() : null');
+  if (json == null || json == 'null') return <String, Object?>{};
+  return jsonDecode(json) as Map<String, Object?>;
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late TestSite site;
+
+  setUp(() async {
+    site = await TestSite.start();
+  });
+
+  tearDown(() => site.close());
+
+  testWidgets('headless pages run and play as if shown, and scripts capture their media', (
+    WidgetTester tester,
+  ) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(
+        headless: true,
+        windowWidth: 800,
+        windowHeight: 600,
+        userScripts: kCaptureScripts,
+      ),
+    );
+    final captured = <CapturedSource>{};
+    webview.addOnWebMessageReceivedCallback((String message) {
+      final source = CapturedSource.parse(message);
+      if (source != null) captured.add(source);
+    });
+    webview.launch(site.url('/player.html').toString());
+
+    String at(String path) => site.url(path).toString();
+    final expected = <CapturedSource>{
+      CapturedSource(CapturedKind.playlist, at('/list.m3u8?via=xhr')),
+      CapturedSource(CapturedKind.playlist, at('/list.m3u8?via=fetch')),
+      CapturedSource(CapturedKind.iframe, at('/frame.html')),
+      CapturedSource(CapturedKind.video, at('/clip.webm?muted=1')),
+      CapturedSource(CapturedKind.video, at('/clip.webm?lazy=1')),
+      CapturedSource(CapturedKind.video, at('/clip.webm?animated=1')),
+      CapturedSource(CapturedKind.video, at('/clip.webm?frame=1')),
+    };
+    await waitFor(
+      () => captured.containsAll(expected),
+      () => 'captured sources: missing ${expected.difference(captured)}; got $captured',
+    );
+
+    // Every player plays, including the one with sound, the one started by script, the lazy
+    // ones and the one in the iframe.
+    const videos = <String>['muted', 'sound', 'scripted', 'lazyVideo', 'animatedVideo', 'framed'];
+    var state = <String, Object?>{};
+    bool playing(String id) {
+      final video = (state['videos'] as Map<String, Object?>?)?[id] as Map<String, Object?>?;
+      return video != null && video['paused'] == false && (video['time']! as num) > 0.5;
+    }
+
+    await waitFor(() async {
+      state = await report(webview);
+      return videos.every(playing);
+    }, () => 'all videos to play: $state');
+
+    expect(state['hidden'], isFalse);
+    expect(state['visibility'], <Object?>['visible']);
+    expect(state['intersected'], isTrue);
+    expect(state['errors'], isEmpty);
+    expect(state['framesPerSecond']! as num, greaterThan(30), reason: 'requestAnimationFrame');
+    expect(state['ticksPerSecond']! as num, greaterThan(8), reason: 'timers are not throttled');
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
+  testWidgets('a headless page that may not autoplay does not', (WidgetTester tester) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(
+        headless: true,
+        autoplayPolicy: WebkitAutoplayPolicy.deny,
+      ),
+    );
+    webview.launch(site.url('/player.html').toString());
+    var state = <String, Object?>{};
+    await waitFor(() async {
+      state = await report(webview);
+      return (state['seconds'] as num? ?? 0) > 3;
+    }, () => 'the page to run: $state');
+    final videos = state['videos']! as Map<String, Object?>;
+    expect((videos['muted']! as Map<String, Object?>)['paused'], isTrue);
+    expect((videos['sound']! as Map<String, Object?>)['paused'], isTrue);
+    expect(state['errors'], contains(startsWith('scripted: NotAllowedError')));
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
+  testWidgets('a window navigates, reports events, runs scripts and returns cookies', (
+    WidgetTester tester,
+  ) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(title: 'webkit_webview test', windowWidth: 640),
+    );
+    final messages = <String>[];
+    final requested = <String>[];
+    final history = <List<bool>>[];
+    var started = 0;
+    var completed = 0;
+    webview
+      ..addOnWebMessageReceivedCallback(messages.add)
+      ..setOnUrlRequestCallback((String url) {
+        requested.add(url);
+        return true;
+      })
+      ..setOnHistoryChangedCallback(
+        (bool back, bool forward) => history.add(<bool>[back, forward]),
+      );
+    webview.isNavigating.addListener(() {
+      if (webview.isNavigating.value) {
+        started++;
+      } else {
+        completed++;
+      }
+    });
+
+    final plain = site.url('/plain.html').toString();
+    webview.launch(plain);
+    await waitFor(() => messages.contains('plain:loaded') && completed >= 1, () => '$messages');
+    expect(started, greaterThanOrEqualTo(1));
+    expect(requested, contains(plain));
+
+    // Scripts and their JSON results.
+    expect(await webview.evaluateJavaScript('document.title'), '"plain"');
+    expect(
+      await webview.evaluateJavaScript('({a: 1, b: [true, null]})'),
+      '{"a":1,"b":[true,null]}',
+    );
+    expect(await webview.evaluateJavaScript('undefined'), isNull);
+    await expectLater(
+      webview.evaluateJavaScript('throw new Error("boom")'),
+      throwsA(isA<PlatformException>()),
+    );
+
+    // Cookies set by the page's response.
+    final cookies = {for (final c in await webview.getAllCookies()) c.name: c};
+    expect(cookies['visited']!.value, 'yes');
+    expect(cookies['visited']!.expires, isNull);
+    expect(cookies['remembered']!.httpOnly, isTrue);
+    expect(cookies['remembered']!.expires, isNotNull);
+
+    // User agent suffix.
+    await webview.setApplicationNameForUserAgent(' WebkitWebviewTest/1');
+    expect(
+      await webview.evaluateJavaScript('navigator.userAgent'),
+      endsWith(' WebkitWebviewTest/1"'),
+    );
+
+    // History.
+    await webview.evaluateJavaScript("document.getElementById('next').click()");
+    await waitFor(
+      () async => await webview.evaluateJavaScript('document.title') == '"second"',
+      () => 'the second page',
+    );
+    expect(history.last, <bool>[true, false]);
+    await webview.back();
+    await waitFor(
+      () async => await webview.evaluateJavaScript('document.title') == '"plain"',
+      () => 'going back',
+    );
+    expect(history.last, <bool>[false, true]);
+
+    // A script added later runs on the next document.
+    webview.addScriptToExecuteOnDocumentCreated('window.injected = 42;');
+    await webview.reload();
+    await waitFor(
+      () async => await webview.evaluateJavaScript('window.injected') == '42',
+      () => 'the injected script',
+    );
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
+  testWidgets('clearAll closes every webview', (WidgetTester tester) async {
+    final headless = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final window = await WebkitWindow.create();
+    await WebkitWindow.clearAll();
+    await Future.wait(<Future<void>>[
+      headless.onClose,
+      window.onClose,
+    ]).timeout(const Duration(seconds: 10));
+  });
+}
