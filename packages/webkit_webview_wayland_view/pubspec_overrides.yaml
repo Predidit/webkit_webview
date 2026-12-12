@@ -1,0 +1,4 @@
+# Uses the webkit_webview of this repository during development.
+dependency_overrides:
+  webkit_webview:
+    path: ../webkit_webview

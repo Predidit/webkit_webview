@@ -1,0 +1,23 @@
+name: webkit_webview_wayland_view_example
+description: "A small browser built on webkit_webview_wayland_view: a WebKitGTK page inside the Flutter UI, with Flutter widgets over it."
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  webkit_webview_wayland_view:
+    path: ../
+
+dev_dependencies:
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

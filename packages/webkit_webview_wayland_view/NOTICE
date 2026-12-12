@@ -1,0 +1,7 @@
+webkit_webview
+Copyright 2026 Predidit
+
+The Dart API of the webkit_webview package (its webview methods, configuration, user scripts,
+cookies and the method channel protocol behind them) is adapted from desktop_webview_window
+(https://github.com/MixinNetwork/flutter-plugins), Copyright 2021 Mixin, licensed under the
+Apache License, Version 2.0.

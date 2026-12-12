@@ -1,0 +1,196 @@
+// End-to-end tests of webviews embedded through wayland_native_view.
+//
+// Run on a Linux desktop with WebKitGTK installed:
+//   cd example && flutter test integration_test -d linux
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:webkit_webview_wayland_view/webkit_webview_wayland_view.dart';
+
+const Size kViewSize = Size(800, 500);
+
+const String kPage = r'''
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>embedded</title>
+<style>
+  html, body { margin: 0; background: #fafafa; }
+  #field { position: absolute; left: 20px; top: 20px; width: 300px; height: 40px; font-size: 20px; }
+  #button { position: absolute; left: 20px; top: 100px; width: 200px; height: 60px; }
+  #fullscreen { position: absolute; left: 260px; top: 100px; width: 200px; height: 60px; }
+</style>
+</head>
+<body>
+<input id="field">
+<button id="button">click</button>
+<button id="fullscreen">fullscreen</button>
+<script>
+  const post = (m) => window.webkit.messageHandlers.msgToNative.postMessage(m);
+  document.cookie = 'embedded=1; path=/';
+  document.getElementById('button').addEventListener('click', () => post('clicked'));
+  document.getElementById('fullscreen').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  });
+  document.addEventListener('fullscreenchange', () => post('fullscreen:' + (document.fullscreenElement ? 1 : 0)));
+  window.addEventListener('load', () => post('ready'));
+</script>
+</body>
+</html>
+''';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late HttpServer server;
+  late Uri page;
+
+  setUp(() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((HttpRequest request) {
+      request.response.headers.contentType = ContentType.html;
+      request.response.write(kPage);
+      request.response.close();
+    });
+    page = Uri.parse('http://127.0.0.1:${server.port}/');
+  });
+
+  tearDown(() => server.close(force: true));
+
+  Future<void> waitFor(
+    WidgetTester tester,
+    FutureOr<bool> Function() condition,
+    String Function() what, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!await condition()) {
+      if (DateTime.now().isAfter(deadline)) fail('timed out waiting for ${what()}');
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<WebkitEmbeddedWebview> show(WidgetTester tester, GlobalKey key) async {
+    final webview = await WebkitWindow.createEmbedded();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox.fromSize(
+            size: kViewSize,
+            child: WebkitView(key: key, webview: webview),
+          ),
+        ),
+      ),
+    );
+    return webview;
+  }
+
+  testWidgets('an embedded page is laid out in the view, takes input and runs scripts', (
+    WidgetTester tester,
+  ) async {
+    // Registered by the generated plugin registrant, as in an application.
+    expect(WebkitWindow.isEmbeddingAvailable, isTrue);
+    final key = GlobalKey();
+    final webview = await show(tester, key);
+    expect(webview, isA<WebkitWaylandController>());
+    final messages = <String>[];
+    webview.addOnWebMessageReceivedCallback(messages.add);
+    webview.launch(page.toString());
+    await waitFor(tester, () => messages.contains('ready'), () => 'the page: $messages');
+    await waitFor(
+      tester,
+      () async => await webview.evaluateJavaScript('innerWidth + "x" + innerHeight') == '"800x500"',
+      () => 'the page to follow the view size',
+    );
+
+    final origin = tester.getTopLeft(find.byKey(key));
+    var pointer = 1;
+    Future<void> click(Offset local) async {
+      final position = origin + local;
+      await tester.sendEventToBinding(
+        PointerHoverEvent(kind: PointerDeviceKind.mouse, device: 5, position: position),
+      );
+      await tester.sendEventToBinding(
+        PointerDownEvent(
+          kind: PointerDeviceKind.mouse,
+          device: 5,
+          pointer: ++pointer,
+          position: position,
+          buttons: kPrimaryButton,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.sendEventToBinding(
+        PointerUpEvent(
+          kind: PointerDeviceKind.mouse,
+          device: 5,
+          pointer: pointer,
+          position: position,
+        ),
+      );
+      await tester.pump();
+    }
+
+    await click(const Offset(120, 130));
+    await waitFor(tester, () => messages.contains('clicked'), () => 'the click: $messages');
+
+    await click(const Offset(170, 40));
+    await tester.pump(const Duration(milliseconds: 200));
+    for (final ch in 'wayland'.split('')) {
+      await tester.sendKeyEvent(LogicalKeyboardKey(ch.codeUnitAt(0)), platform: 'linux');
+    }
+    await waitFor(
+      tester,
+      () async =>
+          await webview.evaluateJavaScript('document.getElementById("field").value') == '"wayland"',
+      () => 'the typed text',
+    );
+
+    // Fullscreen is granted at the view's size and reported.
+    await click(const Offset(360, 130));
+    await waitFor(tester, () => messages.contains('fullscreen:1'), () => 'fullscreen: $messages');
+    await waitFor(tester, () => webview.isFullscreen.value, () => 'isFullscreen');
+    await click(const Offset(360, 130));
+    await waitFor(tester, () => messages.contains('fullscreen:0'), () => 'leaving: $messages');
+    await waitFor(tester, () => !webview.isFullscreen.value, () => 'isFullscreen to clear');
+
+    final cookies = await webview.getAllCookies();
+    expect(cookies.map((WebkitCookie c) => c.name), contains('embedded'));
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+    final controller = webview as WebkitWaylandController;
+    await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
+  });
+
+  testWidgets('a host that dies is reported as a crash and closes the webview', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey();
+    final webview = await show(tester, key) as WebkitWaylandController;
+    final reasons = <WebkitProcessTerminationReason>[];
+    webview.setOnWebProcessTerminatedCallback(reasons.add);
+    final messages = <String>[];
+    webview.addOnWebMessageReceivedCallback(messages.add);
+    webview.launch(page.toString());
+    await waitFor(tester, () => messages.contains('ready'), () => 'the page');
+    // The page's window belongs to the host process, not to this one.
+    final hostPid = webview.viewController.toplevel.value!.pid;
+    expect(hostPid, isNot(0));
+    expect(hostPid, isNot(pid));
+    Process.killPid(hostPid, ProcessSignal.sigkill);
+    await waitFor(tester, () => reasons.isNotEmpty, () => 'the crash report');
+    expect(reasons, <WebkitProcessTerminationReason>[WebkitProcessTerminationReason.crashed]);
+    await webview.onClose.timeout(const Duration(seconds: 10));
+    await waitFor(tester, () => webview.viewController.isDisposed, () => 'the view to go');
+  });
+}
