@@ -335,10 +335,13 @@ void WebviewCore::AllocateHeadless() {
 gboolean WebviewCore::OnHeadlessFrame(gpointer user_data) {
   auto* self = static_cast<WebviewCore*>(user_data);
   self->AllocateHeadless();
-  // Before the first page is ready, drawing can block the GTK thread for
-  // 500 ms per tick and starve the navigation that would make it ready.
-  // Keep sizing the view and resume normal painting once it has a resource.
-  if (!webkit_web_view_get_main_resource(WEBKIT_WEB_VIEW(self->webview_))) {
+  // While a navigation has no main resource yet, WebKitGTK before 2.54 waits up to 500 ms for the
+  // web process on each draw, which blocks the GTK thread and starves that very navigation. Skip
+  // painting until then. A finished load without a main resource (about:blank) is still painted,
+  // or the page would stop producing frames.
+  WebKitWebView* web_view = WEBKIT_WEB_VIEW(self->webview_);
+  if (webkit_web_view_is_loading(web_view) &&
+      webkit_web_view_get_main_resource(web_view) == nullptr) {
     return G_SOURCE_CONTINUE;
   }
   cairo_t* cr = cairo_create(self->headless_target_);
