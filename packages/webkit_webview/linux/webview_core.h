@@ -99,7 +99,9 @@ class WebviewCore final {
   static gboolean OnHeadlessFrame(gpointer user_data);
 
   void StartHeadless();
+  void ScheduleHeadlessFrame(gint64 delay_ms);
   void AllocateHeadless();
+  void PaintHeadless();
   void Navigate(const std::string& url);
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
   void SetApplicationNameForUserAgent(const std::string& name);

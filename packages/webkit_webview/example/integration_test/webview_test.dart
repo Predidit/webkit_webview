@@ -94,7 +94,8 @@ void main() {
     expect(state['visibility'], <Object?>['visible']);
     expect(state['intersected'], isTrue);
     expect(state['errors'], isEmpty);
-    expect(state['framesPerSecond']! as num, greaterThan(30), reason: 'requestAnimationFrame');
+    // The page is painted up to 30 times a second.
+    expect(state['framesPerSecond']! as num, greaterThan(20), reason: 'requestAnimationFrame');
     expect(state['ticksPerSecond']! as num, greaterThan(8), reason: 'timers are not throttled');
 
     webview.close();
@@ -118,6 +119,42 @@ void main() {
     expect((videos['muted']! as Map<String, Object?>)['paused'], isTrue);
     expect((videos['sound']! as Map<String, Object?>)['paused'], isTrue);
     expect(state['errors'], contains(startsWith('scripted: NotAllowedError')));
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
+  testWidgets('a headless page that is slow to paint loads, runs scripts and renders', (
+    WidgetTester tester,
+  ) async {
+    // Large enough for a paint to outlast the frame interval on many machines.
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(
+        headless: true,
+        windowWidth: 3840,
+        windowHeight: 2160,
+      ),
+    );
+    Future<String?> evaluate(String script) =>
+        webview.evaluateJavaScript(script).timeout(const Duration(seconds: 10));
+
+    webview.launch(site.url('/plain.html').toString());
+    await waitFor(
+      () async => await evaluate('document.title') == '"plain"',
+      () => 'the page to load',
+    );
+
+    // Every frame changes the page, so the next one only comes once this one was painted.
+    await evaluate('''
+      window.painted = 0;
+      (function frame() {
+        document.getElementById('text').textContent = ++window.painted;
+        requestAnimationFrame(frame);
+      })()''');
+    await waitFor(
+      () async => int.parse((await evaluate('window.painted'))!) > 20,
+      () => 'the page to render frames',
+    );
+
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));
   });

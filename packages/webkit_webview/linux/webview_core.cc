@@ -14,9 +14,9 @@ namespace wkwv {
 
 namespace {
 
-// Paint interval of headless views: WebKit produces its next frame only after the previous one
-// was painted, so this is the page's requestAnimationFrame rate.
-constexpr guint kHeadlessFrameIntervalMs = 16;
+// Shortest paint interval of headless views. WebKit produces its next frame only after the previous
+// one was painted, so this caps the requestAnimationFrame rate of pages that keep changing.
+constexpr gint64 kHeadlessFrameIntervalMs = 33;
 
 const char* NonNull(const char* value) { return value != nullptr ? value : ""; }
 
@@ -320,7 +320,14 @@ void WebviewCore::StartHeadless() {
   AllocateHeadless();
   gtk_widget_map(webview_);
   headless_target_ = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
-  headless_frame_ = g_timeout_add(kHeadlessFrameIntervalMs, OnHeadlessFrame, this);
+  ScheduleHeadlessFrame(kHeadlessFrameIntervalMs);
+}
+
+void WebviewCore::ScheduleHeadlessFrame(gint64 delay_ms) {
+  // WebKit handles messages from its processes at a priority of 100. At the default priority (0),
+  // slow paints could starve them, and loads and scripts would never finish.
+  headless_frame_ = g_timeout_add_full(G_PRIORITY_DEFAULT_IDLE, static_cast<guint>(delay_ms),
+                                       OnHeadlessFrame, this, nullptr);
 }
 
 void WebviewCore::AllocateHeadless() {
@@ -334,22 +341,31 @@ void WebviewCore::AllocateHeadless() {
 
 gboolean WebviewCore::OnHeadlessFrame(gpointer user_data) {
   auto* self = static_cast<WebviewCore*>(user_data);
+  const gint64 start = g_get_monotonic_time();
   self->AllocateHeadless();
+  self->PaintHeadless();
+  // Painting reads the whole frame back from the GPU. Pause for at least as long as that took, to
+  // leave the GTK thread half of its time on slow machines.
+  const gint64 spent_ms = (g_get_monotonic_time() - start) / 1000;
+  self->ScheduleHeadlessFrame(std::max(kHeadlessFrameIntervalMs - spent_ms, spent_ms));
+  return G_SOURCE_REMOVE;
+}
+
+void WebviewCore::PaintHeadless() {
   // While a navigation has no main resource yet, WebKitGTK before 2.54 waits up to 500 ms for the
   // web process on each draw, which blocks the GTK thread and starves that very navigation. Skip
   // painting until then. A finished load without a main resource (about:blank) is still painted,
   // or the page would stop producing frames.
-  WebKitWebView* web_view = WEBKIT_WEB_VIEW(self->webview_);
+  WebKitWebView* web_view = WEBKIT_WEB_VIEW(webview_);
   if (webkit_web_view_is_loading(web_view) &&
       webkit_web_view_get_main_resource(web_view) == nullptr) {
-    return G_SOURCE_CONTINUE;
+    return;
   }
-  cairo_t* cr = cairo_create(self->headless_target_);
+  cairo_t* cr = cairo_create(headless_target_);
   cairo_rectangle(cr, 0, 0, 1, 1);
   cairo_clip(cr);
-  gtk_widget_draw(self->webview_, cr);
+  gtk_widget_draw(webview_, cr);
   cairo_destroy(cr);
-  return G_SOURCE_CONTINUE;
 }
 
 void WebviewCore::PostTask(std::function<void()> task) {

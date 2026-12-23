@@ -101,8 +101,9 @@ webview.close();
 
 What a headless page sees:
 
-- `document.visibilityState` is `visible`, and frames are produced about 60 times a second, so
-  `requestAnimationFrame` callbacks run and `IntersectionObserver` reports elements in the viewport.
+- `document.visibilityState` is `visible`, and frames are produced, so `requestAnimationFrame`
+  callbacks run and `IntersectionObserver` reports elements in the viewport. A page that keeps
+  changing gets up to about 30 frames a second, and fewer where painting them is slow.
 - Timers run at full rate.
 - Media starts by itself: headless webviews default to `WebkitAutoplayPolicy.allow` and need no
   user gesture, with sound or not. They are muted by default (`muted: true`), so nothing is heard;
