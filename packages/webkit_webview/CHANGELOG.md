@@ -1,3 +1,12 @@
+## 0.1.2
+
+- Headless webviews no longer hang on machines where painting them is slow. Once a paint took longer
+  than the 16 ms frame interval, WebKit's messages were never handled: pages did not finish loading,
+  and page messages and script results never arrived.
+- Headless webviews are painted up to 30 times a second instead of 60, and less often where painting
+  is slow, so that the application stays responsive. This is the `requestAnimationFrame` rate of
+  pages that keep changing; timers, network and media are not affected.
+
 ## 0.1.1
 
 - Headless webviews no longer stall on WebKitGTK before 2.54. Painting a view whose navigation
