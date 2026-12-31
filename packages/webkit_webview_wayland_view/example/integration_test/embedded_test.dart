@@ -245,6 +245,51 @@ void main() {
     await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
   });
 
+  testWidgets('an incognito embedded webview does not share storage', (WidgetTester tester) async {
+    final key = 'incognito_${DateTime.now().microsecondsSinceEpoch}';
+    final secretKey = '${key}_secret';
+    final normal = await show(tester, GlobalKey());
+    final normalMessages = <String>[];
+    normal.addOnWebMessageReceivedCallback(normalMessages.add);
+    normal.launch(page.toString());
+    await waitFor(tester, () => normalMessages.contains('ready'), () => 'normal embedded page');
+    await normal.evaluateJavaScript("localStorage.setItem('$key', 'normal')");
+    normal.close();
+    await normal.onClose.timeout(const Duration(seconds: 10));
+
+    final incognito = await show(
+      tester,
+      GlobalKey(),
+      configuration: const WebkitConfiguration(incognito: true),
+    );
+    final incognitoMessages = <String>[];
+    incognito.addOnWebMessageReceivedCallback(incognitoMessages.add);
+    incognito.launch(page.toString());
+    await waitFor(
+      tester,
+      () => incognitoMessages.contains('ready'),
+      () => 'incognito embedded page',
+    );
+    expect(await incognito.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+    await incognito.evaluateJavaScript("localStorage.setItem('$secretKey', 'secret')");
+    incognito.close();
+    await incognito.onClose.timeout(const Duration(seconds: 10));
+
+    // Control group: confirm normal storage actually persisted across host processes, while the
+    // incognito write did not.
+    final normal2 = await show(tester, GlobalKey());
+    final normal2Messages = <String>[];
+    normal2.addOnWebMessageReceivedCallback(normal2Messages.add);
+    normal2.launch(page.toString());
+    await waitFor(tester, () => normal2Messages.contains('ready'), () => 'second normal page');
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$secretKey')"), 'null');
+    normal2.close();
+    await normal2.onClose.timeout(const Duration(seconds: 10));
+    final controller = normal2 as WebkitWaylandController;
+    await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
+  });
+
   testWidgets('a host that dies is reported as a crash and closes the webview', (
     WidgetTester tester,
   ) async {

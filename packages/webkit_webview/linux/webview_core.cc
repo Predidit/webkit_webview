@@ -211,6 +211,7 @@ WebviewOptions WebviewOptions::FromVariant(GVariant* dict) {
   }
   options.muted = LookupBool(dict, "muted", false);
   options.user_agent = LookupString(dict, "userAgent");
+  options.incognito = LookupBool(dict, "incognito", false);
   return options;
 }
 
@@ -248,8 +249,12 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
                    G_CALLBACK(OnScriptMessage), this);
   webkit_user_content_manager_register_script_message_handler(content_manager_, "msgToNative");
 
-  // The proxy belongs to the shared web context, so it applies to every web view of the process.
-  WebKitWebContext* context = webkit_web_context_get_default();
+  // Non-incognito webviews share the process's default web context (and its proxy); incognito
+  // webviews get an ephemeral context whose cookies, cache, and storage stay in memory only.
+  g_autoptr(WebKitWebContext) ephemeral_context =
+      options.incognito ? webkit_web_context_new_ephemeral() : nullptr;
+  WebKitWebContext* context =
+      ephemeral_context != nullptr ? ephemeral_context : webkit_web_context_get_default();
   WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
   if (!options.proxy_url.empty()) {
     WebKitNetworkProxySettings* proxy =

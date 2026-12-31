@@ -58,6 +58,7 @@ struct WebviewOptions {
   int autoplay = -1;      // a WebKitAutoplayPolicy, or -1 for WebKit's default
   bool muted = false;
   std::string user_agent;  // empty: WebKit's default user agent
+  bool incognito = false;
 
   // Reads WebkitConfiguration.toMap() as sent by Dart.
   static WebviewOptions FromVariant(GVariant* dict);

@@ -64,13 +64,14 @@ void main() {
 
   test('create starts a compositor, then a hosted webview on it', () async {
     final controller = await WebkitWaylandController.create(
-      configuration: const WebkitConfiguration(title: 'page'),
+      configuration: const WebkitConfiguration(title: 'page', incognito: true),
       environment: <String, String>{'EXTRA': '1'},
     );
     expect(methods(), <String>['create', 'create']);
     expect(calls[0].arguments, containsPair('shareClipboard', true));
     final hosted = argsOf(calls[1]);
     expect(hosted['title'], 'page');
+    expect(hosted['incognito'], isTrue);
     final environment = hosted['hostEnvironment']! as Map<Object?, Object?>;
     expect(environment['WAYLAND_DISPLAY'], 'wnv-test-3');
     expect(environment['GDK_BACKEND'], 'wayland');

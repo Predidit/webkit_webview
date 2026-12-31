@@ -74,6 +74,7 @@ void main() {
         ],
         proxy: WebkitProxy(host: '127.0.0.1', port: 7890),
         userAgent: 'CustomAgent/1.0',
+        incognito: true,
       ),
     );
     final create = calls.single;
@@ -91,6 +92,7 @@ void main() {
       'autoplayPolicy': null,
       'muted': false,
       'userAgent': 'CustomAgent/1.0',
+      'incognito': true,
     });
   });
 

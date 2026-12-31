@@ -502,6 +502,49 @@ void main() {
     await webview.onClose.timeout(const Duration(seconds: 10));
   });
 
+  testWidgets('incognito webviews use an isolated ephemeral context', (WidgetTester tester) async {
+    final normal = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final incognito = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true, incognito: true),
+    );
+    final key = 'incognito_${DateTime.now().microsecondsSinceEpoch}';
+
+    normal.launch(site.url('/plain.html').toString());
+    await waitFor(() async => normal.title.value == 'plain', () => 'normal page to load');
+    await normal.evaluateJavaScript("localStorage.setItem('$key', 'normal')");
+    final normalCookies = (await normal.getAllCookies()).map((WebkitCookie c) => c.name);
+    expect(normalCookies, contains('visited'));
+
+    incognito.launch(site.url('/second.html').toString());
+    await waitFor(() async => incognito.title.value == 'second', () => 'incognito page to load');
+    expect(
+      (await incognito.getAllCookies()).map((WebkitCookie c) => c.name),
+      isNot(contains('visited')),
+    );
+    expect(await incognito.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+
+    await incognito.evaluateJavaScript(
+      "document.cookie = 'secret=1; path=/'; localStorage.setItem('$key', 'secret');",
+    );
+    expect(await incognito.evaluateJavaScript("localStorage.getItem('$key')"), '"secret"');
+    expect((await incognito.getAllCookies()).map((WebkitCookie c) => c.name), contains('secret'));
+
+    expect(await normal.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
+    expect(
+      (await normal.getAllCookies()).map((WebkitCookie c) => c.name),
+      isNot(contains('secret')),
+    );
+
+    normal.close();
+    incognito.close();
+    await Future.wait(<Future<void>>[
+      normal.onClose,
+      incognito.onClose,
+    ]).timeout(const Duration(seconds: 10));
+  });
+
   testWidgets('clearAll closes every webview', (WidgetTester tester) async {
     final headless = await WebkitWindow.create(
       configuration: const WebkitConfiguration(headless: true),
