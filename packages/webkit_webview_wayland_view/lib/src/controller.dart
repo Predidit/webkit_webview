@@ -116,10 +116,6 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
       _webview.addScriptToExecuteOnDocumentCreated(javaScript);
 
   @override
-  Future<void> setApplicationNameForUserAgent(String applicationName) =>
-      _webview.setApplicationNameForUserAgent(applicationName);
-
-  @override
   Future<void> setUserAgent(String? userAgent) => _webview.setUserAgent(userAgent);
 
   @override

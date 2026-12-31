@@ -25,8 +25,8 @@ class WebkitNavigationRequest {
   /// Whether the navigation was triggered by a user gesture.
   final bool isUserGesture;
 
-  /// Whether WebKit classifies the request as a new-window action (for example `target="_blank"`
-  /// links or user-initiated `window.open()`).
+  /// Whether the page asked for a new window: a `target="_blank"` link or `window.open()`. It is
+  /// opened in this view instead.
   final bool isNewWindow;
 }
 
@@ -63,7 +63,7 @@ abstract class WebkitWebview {
   /// Whether the webview is currently loading a page.
   ValueListenable<bool> get isNavigating;
 
-  /// The current page URL, or `null` before any page loads.
+  /// The URL of the page, or of the navigation in progress; `null` if there is neither.
   ValueListenable<String?> get url;
 
   /// The current page title, or an empty string when unavailable.
@@ -82,11 +82,7 @@ abstract class WebkitWebview {
   /// Adds a script that runs in the top frame of every page, before the page starts to load.
   void addScriptToExecuteOnDocumentCreated(String javaScript);
 
-  /// Appends a string to the webview's user agent.
-  Future<void> setApplicationNameForUserAgent(String applicationName);
-
   /// Replaces the webview's user agent. Pass `null` or an empty string to restore WebKit's default.
-  /// To keep WebKit's default and only append a suffix, use [setApplicationNameForUserAgent].
   Future<void> setUserAgent(String? userAgent);
 
   /// Navigates to the previous page in the history.
@@ -109,12 +105,12 @@ abstract class WebkitWebview {
   /// Registers a callback that can asynchronously allow (`true`) or cancel (`false`) navigations
   /// before WebKit commits them.
   ///
-  /// Does not distinguish main-frame from subframe navigations. Cancelled non-`isNewWindow`
-  /// requests still report [setOnUrlRequestCallback] first. For
-  /// [WebkitNavigationRequest.isNewWindow], returning `true` loads the URL with GET (without
-  /// opener, headers, or body) in this view once (including script popups; empty and `about:blank`
-  /// are ignored). Navigation changes, main-frame commits, and web-process termination ignore any
-  /// pending decisions; setting `null` only affects subsequent requests.
+  /// Called for every navigation of the page and its frames, also those started by [launch] and
+  /// [loadHtml] (whose URL is the base URL, or `about:blank`), after [setOnUrlRequestCallback]'s
+  /// callback. New windows opened without user interaction are dropped without asking.
+  ///
+  /// The navigation waits for the answer; another navigation or [stop] makes it void. If the
+  /// callback throws, the navigation is cancelled.
   void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback);
 
   /// Registers a callback for messages posted by the page through

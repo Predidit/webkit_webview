@@ -94,8 +94,6 @@ class WebviewCore final {
   static GtkWidget* OnCreate(WebKitWebView* web_view, WebKitNavigationAction* action,
                              gpointer user_data);
   static void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event, gpointer user_data);
-  static gboolean OnLoadFailed(WebKitWebView* web_view, WebKitLoadEvent event,
-                               const gchar* failing_uri, GError* error, gpointer user_data);
   static void OnNotifyUri(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
   static void OnNotifyTitle(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
   static void OnNotifyProgress(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
@@ -113,14 +111,9 @@ class WebviewCore final {
   void Navigate(const std::string& url);
   void LoadHtml(const std::string& html, const std::string& base_url);
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
-  void SetApplicationNameForUserAgent(const std::string& name);
   void SetUserAgent(const std::string& user_agent);
   void SetNavigationRequestEnabled(bool enabled);
-  void CompleteNavigationRequest(int64_t request_id, bool allow, bool use_default);
-  void BeginNavigationChange(bool clear_approved = true);
-  void ResolvePendingNavigationDecisions(bool clear_approved = true);
-  void EmitUrlChanged(WebKitWebView* web_view);
-  void EmitTitleChanged(WebKitWebView* web_view);
+  void CompleteNavigationRequest(int64_t request_id, bool allow);
   void GetAllCookies(Reply reply);
   void ClearData(WebKitWebsiteDataTypes types, Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
@@ -134,30 +127,21 @@ class WebviewCore final {
   int height_;
   EventSink sink_;
   std::function<void()> on_destroyed_;
-  std::string default_user_agent_;
 
   GtkWidget* window_ = nullptr;
   GtkWidget* webview_ = nullptr;                          // strong reference
   WebKitUserContentManager* content_manager_ = nullptr;  // strong reference
   bool window_destroyed_ = false;
 
-  struct PendingNavigation {
-    WebKitPolicyDecision* decision = nullptr;
-    bool is_new_window = false;
-    uint64_t generation = 0;
-    std::string url;
-  };
-
   guint headless_frame_ = 0;
   cairo_surface_t* headless_target_ = nullptr;
 
-  bool navigation_decision_enabled_ = false;
-  uint64_t navigation_generation_ = 0;
-  int64_t next_nav_request_id_ = 1;
-  std::map<int64_t, PendingNavigation> pending_nav_decisions_;
-  std::string approved_new_window_url_;
-  std::string last_url_;
-  std::string last_title_;
+  // Whether Dart decides navigations. The decisions it has not answered yet, by request id.
+  bool navigation_requests_enabled_ = false;
+  int64_t next_navigation_request_id_ = 1;
+  std::map<int64_t, WebKitPolicyDecision*> pending_navigations_;  // strong references
+  // The url OnCreate() is opening in this view, until WebKit asks about that navigation.
+  std::string new_window_url_;
 
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

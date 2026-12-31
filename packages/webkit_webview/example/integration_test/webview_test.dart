@@ -221,7 +221,7 @@ void main() {
     expect(cookies['remembered']!.expires, isNotNull);
 
     // User agent suffix.
-    await webview.setApplicationNameForUserAgent(' WebkitWebviewTest/1');
+    await webview.setUserAgent('Agent WebkitWebviewTest/1');
     expect(
       await webview.evaluateJavaScript('navigator.userAgent'),
       endsWith(' WebkitWebviewTest/1"'),
@@ -319,9 +319,6 @@ void main() {
     await webview.setUserAgent(null);
     expect(await webview.evaluateJavaScript('navigator.userAgent'), defaultUa);
 
-    await webview.setApplicationNameForUserAgent(' Suffix/1.0');
-    expect(await webview.evaluateJavaScript('navigator.userAgent'), endsWith(' Suffix/1.0"'));
-
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));
   });
@@ -389,9 +386,9 @@ void main() {
         '<!doctype html><meta charset="utf-8"><title>opener</title>'
         '<a id="blank" target="_blank" href="/second.html">blank</a>';
 
-    for (final (script, expectNewWindow, expectUserGesture) in <(String, bool, bool)>[
-      ("document.getElementById('blank').click()", true, true),
-      ("setTimeout(() => window.open('/second.html', '_blank'), 0)", false, false),
+    for (final script in <String>[
+      "document.getElementById('blank').click()",
+      "void window.open('/second.html', '_blank')",
     ]) {
       webview.loadHtml(blankHtml, baseUrl: base);
       await waitFor(
@@ -399,7 +396,6 @@ void main() {
         () => 'opener page for $script',
       );
 
-      // Cancelling prevents navigation. Cancelled new-window requests do not fire onUrlRequested.
       requests.clear();
       requestedUrls.clear();
       allowSecond = false;
@@ -412,13 +408,9 @@ void main() {
       expect(await webview.evaluateJavaScript('document.title'), '"opener"');
       final cancelled = requests.where((WebkitNavigationRequest r) => r.url == second).toList();
       expect(cancelled, hasLength(1), reason: script);
-      expect(cancelled.single.isNewWindow, expectNewWindow, reason: script);
-      expect(cancelled.single.isUserGesture, expectUserGesture, reason: script);
-      if (expectNewWindow) {
-        expect(requestedUrls, isNot(contains(second)), reason: script);
-      } else {
-        expect(requestedUrls, contains(second), reason: script);
-      }
+      expect(cancelled.single.isNewWindow, isTrue, reason: script);
+      expect(cancelled.single.isUserGesture, isTrue, reason: script);
+      expect(requestedUrls, contains(second), reason: script);
 
       // Allowing opens the URL in this view and invokes the callback only once.
       requests.clear();
@@ -431,8 +423,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       final allowed = requests.where((WebkitNavigationRequest r) => r.url == second).toList();
       expect(allowed, hasLength(1), reason: script);
-      expect(allowed.single.isNewWindow, expectNewWindow, reason: script);
-      expect(allowed.single.isUserGesture, expectUserGesture, reason: script);
+      expect(allowed.single.isNewWindow, isTrue, reason: script);
+      expect(allowed.single.isUserGesture, isTrue, reason: script);
     }
 
     // A stale isNewWindow approval resolved after stop() must not navigate the page.
@@ -475,28 +467,55 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(await webview.evaluateJavaScript('document.title'), '"opener"');
 
-    // An HTML script clicking target="_blank" without evaluateJavaScript emits
-    // (isNewWindow: true, isUserGesture: false) and is opened once when allowed.
-    final scriptPopups = <WebkitNavigationRequest>[];
-    webview.setOnNavigationRequestCallback((WebkitNavigationRequest request) {
-      if (request.url == second) scriptPopups.add(request);
-      return true;
-    });
-    webview.loadHtml(
-      '<!doctype html><meta charset="utf-8"><title>auto</title>'
-      '<a id="blank" target="_blank" href="/second.html">blank</a>'
-      '<script>setTimeout(() => document.getElementById("blank").click(), 0);</script>',
-      baseUrl: base,
+    // A later navigation makes a pending request void, however late it is allowed.
+    final superseded = Completer<bool>();
+    webview.setOnNavigationRequestCallback(
+      (WebkitNavigationRequest request) => request.url == second ? superseded.future : true,
     );
-    await waitFor(
-      () async => await webview.evaluateJavaScript('document.title') == '"second"',
-      () =>
-          'script popup navigation: ${scriptPopups.map((r) => (r.isNewWindow, r.isUserGesture)).toList()}',
-    );
+    webview.launch(second);
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(scriptPopups, hasLength(1));
-    expect(scriptPopups.single.isNewWindow, isTrue);
-    expect(scriptPopups.single.isUserGesture, isFalse);
+    webview.launch(plain);
+    await waitFor(() => webview.title.value == 'plain', () => 'the later navigation');
+    superseded.complete(true);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(await webview.evaluateJavaScript('document.title'), '"plain"');
+
+    // New windows no user asked for are dropped, with or without a callback.
+    for (final popup in <String>[
+      'document.getElementById("blank").click()',
+      'window.open("/second.html", "_blank")',
+    ]) {
+      final popups = <String>[];
+      webview.setOnNavigationRequestCallback((WebkitNavigationRequest request) {
+        if (request.url == second) popups.add(request.url);
+        return true;
+      });
+      webview.loadHtml(
+        '<!doctype html><meta charset="utf-8"><title>auto</title>'
+        '<a id="blank" target="_blank" href="/second.html">blank</a>'
+        '<script>setTimeout(() => { $popup; document.title = "tried"; }, 0);</script>',
+        baseUrl: base,
+      );
+      await waitFor(() => webview.title.value == 'tried', () => 'the script to run: $popup');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await webview.evaluateJavaScript('document.title'), '"tried"');
+      expect(popups, isEmpty, reason: popup);
+    }
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
+  testWidgets('a cancelled first navigation leaves no url', (WidgetTester tester) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final urls = <String?>[];
+    webview.url.addListener(() => urls.add(webview.url.value));
+    webview.setOnNavigationRequestCallback((_) => false);
+    webview.launch('bilibili://video/1');
+    await waitFor(() => urls.length >= 2, () => 'the url to be reset: $urls');
+    expect(urls, <String?>['bilibili://video/1', null]);
 
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));

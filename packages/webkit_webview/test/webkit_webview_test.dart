@@ -126,7 +126,6 @@ void main() {
     webview.loadHtml('<p>hi</p>');
     webview.loadHtml('<a href="/next">next</a>', baseUrl: 'https://example.com/');
     webview.addScriptToExecuteOnDocumentCreated('x()');
-    await webview.setApplicationNameForUserAgent(' Test/1');
     await webview.setUserAgent('CustomAgent/2.0');
     await webview.setUserAgent(null);
     await webview.back();
@@ -144,7 +143,6 @@ void main() {
       'loadHtml',
       'loadHtml',
       'addScriptToExecuteOnDocumentCreated',
-      'setApplicationNameForUserAgent',
       'setUserAgent',
       'setUserAgent',
       'back',
@@ -165,10 +163,9 @@ void main() {
     expect(argsOf(calls[2])['html'], '<a href="/next">next</a>');
     expect(argsOf(calls[2])['baseUrl'], 'https://example.com/');
     expect(argsOf(calls[3])['javaScript'], 'x()');
-    expect(argsOf(calls[4])['applicationName'], ' Test/1');
-    expect(argsOf(calls[5])['userAgent'], 'CustomAgent/2.0');
-    expect(argsOf(calls[6])['userAgent'], isNull);
-    expect(argsOf(calls[11])['javaScriptString'], '1 + 1');
+    expect(argsOf(calls[4])['userAgent'], 'CustomAgent/2.0');
+    expect(argsOf(calls[5])['userAgent'], isNull);
+    expect(argsOf(calls[10])['javaScriptString'], '1 + 1');
   });
 
   test('cookies are parsed', () async {
@@ -239,6 +236,8 @@ void main() {
     expect(second.url.value, isNull);
     expect(second.title.value, '');
     expect(second.progress.value, 0.0);
+    await sendEvent('onUrlChanged', <String, Object?>{'id': firstId, 'url': ''});
+    expect(first.url.value, isNull);
     await sendEvent('onTitleChanged', <String, Object?>{'id': firstId, 'title': ''});
     expect(first.title.value, '');
     await sendEvent('onHistoryChanged', <String, Object?>{
@@ -380,8 +379,7 @@ void main() {
     expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'requestId': 12, 'allow': false});
     expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 15, 'allow': false});
 
-    // Clearing the callback disables interception and falls back to WebKit's default policy for
-    // requests that arrive afterwards.
+    // Clearing the callback disables interception and allows requests that were on their way.
     calls.clear();
     webview.setOnNavigationRequestCallback(null);
     await sendEvent('onNavigationRequest', <String, Object?>{
@@ -397,7 +395,7 @@ void main() {
       'completeNavigationRequest',
     ]);
     expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'enabled': false});
-    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 13, 'useDefault': true});
+    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 13, 'allow': true});
 
     // A callback that clears itself still resolves the current request with its return value.
     calls.clear();

@@ -64,7 +64,7 @@ class WebkitWebviewImpl extends WebkitWebview {
   }
 
   void onUrlChanged(String url) {
-    _url.value = url;
+    _url.value = url.isEmpty ? null : url;
   }
 
   void onTitleChanged(String title) {
@@ -82,7 +82,8 @@ class WebkitWebviewImpl extends WebkitWebview {
   void onNavigationRequest(int requestId, WebkitNavigationRequest request) {
     final callback = _onNavigationRequest;
     if (callback == null) {
-      _completeNavigationRequest(requestId, useDefault: true);
+      // Cleared while this request was on its way.
+      _completeNavigationRequest(requestId, allow: true);
       return;
     }
     unawaited(
@@ -103,12 +104,9 @@ class WebkitWebviewImpl extends WebkitWebview {
     );
   }
 
-  void _completeNavigationRequest(int requestId, {bool allow = false, bool useDefault = false}) {
+  void _completeNavigationRequest(int requestId, {required bool allow}) {
     if (_closed) return;
-    _send('completeNavigationRequest', <String, Object?>{
-      'requestId': requestId,
-      if (useDefault) 'useDefault': true else 'allow': allow,
-    });
+    _send('completeNavigationRequest', <String, Object?>{'requestId': requestId, 'allow': allow});
   }
 
   void onWebMessageReceived(String message) {
@@ -167,14 +165,6 @@ class WebkitWebviewImpl extends WebkitWebview {
   void addScriptToExecuteOnDocumentCreated(String javaScript) {
     assert(javaScript.trim().isNotEmpty);
     _send('addScriptToExecuteOnDocumentCreated', <String, Object?>{'javaScript': javaScript});
-  }
-
-  @override
-  Future<void> setApplicationNameForUserAgent(String applicationName) {
-    return _channel.invokeMethod<void>(
-      'setApplicationNameForUserAgent',
-      _args(<String, Object?>{'applicationName': applicationName}),
-    );
   }
 
   @override
