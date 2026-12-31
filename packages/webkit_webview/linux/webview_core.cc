@@ -451,6 +451,12 @@ bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
   } else if (method == "getAllCookies") {
     GetAllCookies(std::move(reply));
     return true;
+  } else if (method == "clearCookies") {
+    ClearData(WEBKIT_WEBSITE_DATA_COOKIES, std::move(reply));
+    return true;
+  } else if (method == "clearWebsiteData") {
+    ClearData(WEBKIT_WEBSITE_DATA_ALL, std::move(reply));
+    return true;
   } else if (method == "evaluateJavaScript") {
     EvaluateJavaScript(LookupString(args, "javaScriptString"), std::move(reply));
     return true;
@@ -768,23 +774,46 @@ void PrepareProcess() {
   g_setenv("WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS", "1", FALSE);
 }
 
-void ClearWebsiteData() {
+struct ClearDataContext {
+  Reply reply;
+  GObject* keep_alive = nullptr;  // optional temporary web view released on completion
+};
+
+void OnClearDataFinished(GObject* source, GAsyncResult* result, gpointer user_data) {
+  std::unique_ptr<ClearDataContext> context(static_cast<ClearDataContext*>(user_data));
+  g_autoptr(GError) error = nullptr;
+  const gboolean ok = webkit_website_data_manager_clear_finish(
+      WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
+  if (context->keep_alive != nullptr) g_object_unref(context->keep_alive);
+  if (!ok) {
+    const char* message = error != nullptr ? error->message : "unknown error";
+    if (context->reply) {
+      context->reply(nullptr, "clear_failed", message);
+    } else {
+      g_warning("[webkit_webview] failed to clear website data: %s", message);
+    }
+    return;
+  }
+  if (context->reply) context->reply(nullptr, nullptr, nullptr);
+}
+
+void WebviewCore::ClearData(WebKitWebsiteDataTypes types, Reply reply) {
+  WebKitWebContext* context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview_));
+  WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
+  webkit_website_data_manager_clear(data_manager, types, 0, nullptr, OnClearDataFinished,
+                                    new ClearDataContext{std::move(reply), nullptr});
+}
+
+void ClearDefaultWebsiteData(WebKitWebsiteDataTypes types, Reply reply) {
   // Clearing the data manager before any web view exists crashes WebKit, so create one first and
   // release it once the clear has finished.
   GtkWidget* web_view = GTK_WIDGET(g_object_ref_sink(webkit_web_view_new()));
   WebKitWebContext* context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(web_view));
-  webkit_website_data_manager_clear(
-      webkit_web_context_get_website_data_manager(context), WEBKIT_WEBSITE_DATA_ALL, 0, nullptr,
-      [](GObject* source, GAsyncResult* result, gpointer user_data) {
-        g_autoptr(GError) error = nullptr;
-        if (!webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result,
-                                                      &error)) {
-          g_warning("[webkit_webview] failed to clear website data: %s",
-                    error != nullptr ? error->message : "unknown error");
-        }
-        g_object_unref(user_data);
-      },
-      web_view);
+  WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
+  webkit_website_data_manager_clear(data_manager, types, 0, nullptr, OnClearDataFinished,
+                                    new ClearDataContext{std::move(reply), G_OBJECT(web_view)});
 }
+
+void ClearWebsiteData() { ClearDefaultWebsiteData(WEBKIT_WEBSITE_DATA_ALL, Reply{}); }
 
 }  // namespace wkwv

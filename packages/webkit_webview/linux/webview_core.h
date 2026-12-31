@@ -122,6 +122,7 @@ class WebviewCore final {
   void EmitUrlChanged(WebKitWebView* web_view);
   void EmitTitleChanged(WebKitWebView* web_view);
   void GetAllCookies(Reply reply);
+  void ClearData(WebKitWebsiteDataTypes types, Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
   void Send(const char* name, GVariant* args);
 
@@ -167,6 +168,10 @@ void PrepareProcess();
 
 // Clears all website data of the default web context.
 void ClearWebsiteData();
+
+// Clears the specified website data types of the default web context and invokes |reply| on
+// completion.
+void ClearDefaultWebsiteData(WebKitWebsiteDataTypes types, Reply reply);
 
 }  // namespace wkwv
 

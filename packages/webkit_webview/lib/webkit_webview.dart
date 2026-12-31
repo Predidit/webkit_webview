@@ -53,6 +53,17 @@ class WebkitWindow {
 
   /// Closes every webview, then clears all cookies and website data.
   static Future<void> clearAll() => WebkitWebviewPlatform.instance.clearAll();
+
+  /// Clears cookies from the application process's default web context without closing webviews.
+  ///
+  /// For incognito or embedded webviews, call [WebkitWebview.clearCookies] on the instance.
+  static Future<void> clearCookies() => WebkitWebviewPlatform.instance.clearCookies();
+
+  /// Clears all cookies and website data from the application process's default web context
+  /// without closing webviews.
+  ///
+  /// For incognito or embedded webviews, call [WebkitWebview.clearWebsiteData] on the instance.
+  static Future<void> clearWebsiteData() => WebkitWebviewPlatform.instance.clearWebsiteData();
 }
 
 /// Shows a [WebkitEmbeddedWebview] (see [WebkitWindow.createEmbedded]).

@@ -134,6 +134,8 @@ void main() {
     await webview.reload();
     await webview.stop();
     expect(await webview.evaluateJavaScript('1 + 1'), '"ok"');
+    await webview.clearCookies();
+    await webview.clearWebsiteData();
     webview.close();
     await pumpEventQueue();
 
@@ -150,6 +152,8 @@ void main() {
       'reload',
       'stop',
       'evaluateJavaScript',
+      'clearCookies',
+      'clearWebsiteData',
       'close',
     ]);
     for (final call in calls) {
@@ -478,7 +482,15 @@ void main() {
 
   test('clearAll reaches the plugin', () async {
     await WebkitWindow.clearAll();
-    expect(calls.single.method, 'clearAll');
+    await WebkitWindow.clearCookies();
+    await WebkitWindow.clearWebsiteData();
+    expect(calls.map((MethodCall c) => c.method), <String>[
+      'clearAll',
+      'clearCookies',
+      'clearWebsiteData',
+    ]);
+    expect(calls[1].arguments, isNull);
+    expect(calls[2].arguments, isNull);
   });
 
   test('embedding needs an embedder', () async {

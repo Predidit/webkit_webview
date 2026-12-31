@@ -545,6 +545,45 @@ void main() {
     ]).timeout(const Duration(seconds: 10));
   });
 
+  testWidgets('clearCookies and clearWebsiteData keep webviews open', (WidgetTester tester) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final key = 'clear_${DateTime.now().microsecondsSinceEpoch}';
+    webview.launch(site.url('/plain.html').toString());
+    await waitFor(() => webview.title.value == 'plain', () => 'page to load');
+    await webview.evaluateJavaScript("localStorage.setItem('$key', 'keep')");
+    expect((await webview.getAllCookies()).map((WebkitCookie c) => c.name), contains('visited'));
+
+    // clearCookies removes cookies without closing the webview or clearing localStorage.
+    await webview.clearCookies();
+    expect(await webview.getAllCookies(), isEmpty);
+    expect(await webview.evaluateJavaScript("localStorage.getItem('$key')"), '"keep"');
+
+    // Reloading sets cookies again; clearWebsiteData removes cookies and localStorage.
+    await webview.reload();
+    await waitFor(
+      () async => (await webview.getAllCookies()).any((WebkitCookie c) => c.name == 'visited'),
+      () => 'cookies restored on reload',
+    );
+    await webview.clearWebsiteData();
+    expect(await webview.getAllCookies(), isEmpty);
+    expect(await webview.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+
+    // Static clearCookies / clearWebsiteData also work without closing open webviews.
+    await webview.evaluateJavaScript(
+      "document.cookie = 's=1; path=/'; localStorage.setItem('$key', 'static');",
+    );
+    await WebkitWindow.clearCookies();
+    expect(await webview.getAllCookies(), isEmpty);
+    expect(await webview.evaluateJavaScript("localStorage.getItem('$key')"), '"static"');
+    await WebkitWindow.clearWebsiteData();
+    expect(await webview.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
   testWidgets('clearAll closes every webview', (WidgetTester tester) async {
     final headless = await WebkitWindow.create(
       configuration: const WebkitConfiguration(headless: true),

@@ -253,4 +253,10 @@ class WebkitWebviewImpl extends WebkitWebview {
             .toList() ??
         <WebkitCookie>[];
   }
+
+  @override
+  Future<void> clearCookies() => _channel.invokeMethod<void>('clearCookies', _args());
+
+  @override
+  Future<void> clearWebsiteData() => _channel.invokeMethod<void>('clearWebsiteData', _args());
 }

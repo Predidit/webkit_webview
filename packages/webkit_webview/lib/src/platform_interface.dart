@@ -42,6 +42,13 @@ abstract class WebkitWebviewPlatform extends PlatformInterface {
 
   /// Closes every webview, then clears all cookies and website data.
   Future<void> clearAll();
+
+  /// Clears cookies from the application process's default web context without closing webviews.
+  Future<void> clearCookies();
+
+  /// Clears all cookies and website data from the application process's default web context
+  /// without closing webviews.
+  Future<void> clearWebsiteData();
 }
 
 /// The default [WebkitWebviewPlatform], backed by the `webkit_webview` method channel.
@@ -97,6 +104,12 @@ class MethodChannelWebkitWebview extends WebkitWebviewPlatform {
 
   @override
   Future<void> clearAll() => channel.invokeMethod<void>('clearAll');
+
+  @override
+  Future<void> clearCookies() => channel.invokeMethod<void>('clearCookies');
+
+  @override
+  Future<void> clearWebsiteData() => channel.invokeMethod<void>('clearWebsiteData');
 
   void _handleEvent(MethodCall call) {
     final args = call.arguments as Map<Object?, Object?>;

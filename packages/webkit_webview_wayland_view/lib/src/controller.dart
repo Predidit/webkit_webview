@@ -166,4 +166,10 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
 
   @override
   Future<List<WebkitCookie>> getAllCookies() => _webview.getAllCookies();
+
+  @override
+  Future<void> clearCookies() => _webview.clearCookies();
+
+  @override
+  Future<void> clearWebsiteData() => _webview.clearWebsiteData();
 }

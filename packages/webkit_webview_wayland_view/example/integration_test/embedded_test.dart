@@ -284,6 +284,15 @@ void main() {
     await waitFor(tester, () => normal2Messages.contains('ready'), () => 'second normal page');
     expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
     expect(await normal2.evaluateJavaScript("localStorage.getItem('$secretKey')"), 'null');
+
+    // Non-destructive clearing works inside the embedded host process without closing it.
+    await normal2.evaluateJavaScript("document.cookie = 'host=1; path=/'");
+    await normal2.clearCookies();
+    expect(await normal2.getAllCookies(), isEmpty);
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
+    await normal2.clearWebsiteData();
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+
     normal2.close();
     await normal2.onClose.timeout(const Duration(seconds: 10));
     final controller = normal2 as WebkitWaylandController;

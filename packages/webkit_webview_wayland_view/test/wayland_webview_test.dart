@@ -83,6 +83,8 @@ void main() {
     controller.launch('https://example.com');
     controller.loadHtml('<p>hi</p>', baseUrl: 'https://example.com/');
     await controller.setUserAgent('CustomAgent/1.0');
+    await controller.clearCookies();
+    await controller.clearWebsiteData();
     controller.setOnNavigationRequestCallback((WebkitNavigationRequest request) async {
       return !request.url.startsWith('blocked:');
     });
@@ -98,6 +100,8 @@ void main() {
       'launch',
       'loadHtml',
       'setUserAgent',
+      'clearCookies',
+      'clearWebsiteData',
       'setNavigationRequestEnabled',
       'completeNavigationRequest',
     ]);
@@ -107,8 +111,10 @@ void main() {
     expect(argsOf(calls[1])['baseUrl'], 'https://example.com/');
     expect(argsOf(calls[2])['viewId'], 21);
     expect(argsOf(calls[2])['userAgent'], 'CustomAgent/1.0');
-    expect(argsOf(calls[3]), <String, Object?>{'viewId': 21, 'enabled': true});
-    expect(argsOf(calls[4]), <String, Object?>{'viewId': 21, 'requestId': 7, 'allow': false});
+    expect(argsOf(calls[3])['viewId'], 21);
+    expect(argsOf(calls[4])['viewId'], 21);
+    expect(argsOf(calls[5]), <String, Object?>{'viewId': 21, 'enabled': true});
+    expect(argsOf(calls[6]), <String, Object?>{'viewId': 21, 'requestId': 7, 'allow': false});
   }, skip: skip);
 
   test('a failed host disposes the compositor', () async {

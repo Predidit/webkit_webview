@@ -55,7 +55,8 @@ Pages send messages with `window.webkit.messageHandlers.msgToNative.postMessage(
 | `WebkitWindow.create`                 | Creates a webview in a window, or headless. `WebkitConfiguration`: window size and title, `userScripts`, `headless`, `proxy`, `autoplayPolicy`, `muted`, `userAgent`, `incognito` |
 | `WebkitWindow.createEmbedded`         | Creates a webview shown by the `WebkitView` widget (needs an embedding package) |
 | `WebkitWindow.clearAll`               | Closes every webview, then clears cookies and website data   |
-| `WebkitWebview`                       | `launch`, `loadHtml`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `url`, `title`, `progress`, `evaluateJavaScript`, `getAllCookies`, `setApplicationNameForUserAgent`, `setUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, async navigation interception, page messages and web process termination |
+| `WebkitWindow.clearCookies` / `clearWebsiteData` | Clears cookies or all website data of the default context without closing webviews |
+| `WebkitWebview`                       | `launch`, `loadHtml`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `url`, `title`, `progress`, `evaluateJavaScript`, `getAllCookies`, `clearCookies`, `clearWebsiteData`, `setApplicationNameForUserAgent`, `setUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, async navigation interception, page messages and web process termination |
 | `WebkitUserScript`                    | A script injected at document start or end, in every frame or the main one |
 | `WebkitCookie`                        | A cookie returned by `getAllCookies`                         |
 

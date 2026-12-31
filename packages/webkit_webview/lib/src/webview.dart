@@ -135,4 +135,14 @@ abstract class WebkitWebview {
 
   /// Returns the cookies that apply to the current page.
   Future<List<WebkitCookie>> getAllCookies();
+
+  /// Clears cookies for this webview's web context without closing it.
+  ///
+  /// Non-incognito webviews in the same process share one context.
+  Future<void> clearCookies();
+
+  /// Clears all cookies and website data for this webview's web context without closing it.
+  ///
+  /// Non-incognito webviews in the same process share one context.
+  Future<void> clearWebsiteData();
 }

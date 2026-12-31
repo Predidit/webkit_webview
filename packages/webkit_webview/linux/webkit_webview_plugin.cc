@@ -133,6 +133,17 @@ void HandleMethodCall(WebkitWebviewPlugin* self, FlMethodCall* call) {
     fl_method_call_respond_success(call, nullptr, nullptr);
     return;
   }
+  const bool no_view_id =
+      args == nullptr || fl_value_get_type(args) == FL_VALUE_TYPE_NULL ||
+      (fl_value_get_type(args) == FL_VALUE_TYPE_MAP && Lookup(args, "viewId") == nullptr);
+  if (no_view_id && strcmp(method, "clearCookies") == 0) {
+    wkwv::ClearDefaultWebsiteData(WEBKIT_WEBSITE_DATA_COOKIES, MakeReply(call));
+    return;
+  }
+  if (no_view_id && strcmp(method, "clearWebsiteData") == 0) {
+    wkwv::ClearDefaultWebsiteData(WEBKIT_WEBSITE_DATA_ALL, MakeReply(call));
+    return;
+  }
   if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
     fl_method_call_respond_error(call, kErrorCode, "args is not map", nullptr, nullptr);
     return;
