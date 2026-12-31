@@ -210,6 +210,7 @@ WebviewOptions WebviewOptions::FromVariant(GVariant* dict) {
     options.autoplay = WEBKIT_AUTOPLAY_DENY;
   }
   options.muted = LookupBool(dict, "muted", false);
+  options.user_agent = LookupString(dict, "userAgent");
   return options;
 }
 
@@ -283,6 +284,9 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
     webkit_settings_set_media_playback_requires_user_gesture(settings, FALSE);
   }
   default_user_agent_ = NonNull(webkit_settings_get_user_agent(settings));
+  if (!options.user_agent.empty()) {
+    webkit_settings_set_user_agent(settings, options.user_agent.c_str());
+  }
   if (options.muted) webkit_web_view_set_is_muted(WEBKIT_WEB_VIEW(webview_), TRUE);
   gtk_container_add(GTK_CONTAINER(window_), webview_);
 
@@ -401,6 +405,8 @@ bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
     AddScriptToExecuteOnDocumentCreated(LookupString(args, "javaScript"));
   } else if (method == "setApplicationNameForUserAgent") {
     SetApplicationNameForUserAgent(LookupString(args, "applicationName"));
+  } else if (method == "setUserAgent") {
+    SetUserAgent(LookupString(args, "userAgent"));
   } else if (method == "back") {
     PostTask([this]() { webkit_web_view_go_back(WEBKIT_WEB_VIEW(webview_)); });
   } else if (method == "forward") {
@@ -455,6 +461,11 @@ void WebviewCore::AddScriptToExecuteOnDocumentCreated(const std::string& source)
 void WebviewCore::SetApplicationNameForUserAgent(const std::string& name) {
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
   webkit_settings_set_user_agent(settings, (default_user_agent_ + name).c_str());
+}
+
+void WebviewCore::SetUserAgent(const std::string& user_agent) {
+  WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
+  webkit_settings_set_user_agent(settings, user_agent.empty() ? nullptr : user_agent.c_str());
 }
 
 void WebviewCore::GetAllCookies(Reply reply) {

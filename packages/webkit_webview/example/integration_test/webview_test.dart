@@ -283,6 +283,34 @@ void main() {
     await webview.onClose.timeout(const Duration(seconds: 10));
   });
 
+  testWidgets('userAgent replaces the user agent and null restores the default', (
+    WidgetTester tester,
+  ) async {
+    final defaultView = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final defaultUa = await defaultView.evaluateJavaScript('navigator.userAgent');
+    defaultView.close();
+    await defaultView.onClose.timeout(const Duration(seconds: 10));
+
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true, userAgent: 'InitialAgent/1.0'),
+    );
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"InitialAgent/1.0"');
+
+    await webview.setUserAgent('ReplacedAgent/2.0');
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"ReplacedAgent/2.0"');
+
+    await webview.setUserAgent(null);
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), defaultUa);
+
+    await webview.setApplicationNameForUserAgent(' Suffix/1.0');
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), endsWith(' Suffix/1.0"'));
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
   testWidgets('clearAll closes every webview', (WidgetTester tester) async {
     final headless = await WebkitWindow.create(
       configuration: const WebkitConfiguration(headless: true),

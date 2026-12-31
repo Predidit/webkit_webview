@@ -114,6 +114,14 @@ class WebkitWebviewImpl extends WebkitWebview {
   }
 
   @override
+  Future<void> setUserAgent(String? userAgent) {
+    return _channel.invokeMethod<void>(
+      'setUserAgent',
+      _args(<String, Object?>{'userAgent': userAgent}),
+    );
+  }
+
+  @override
   Future<void> back() => _channel.invokeMethod<void>('back', _args());
 
   @override

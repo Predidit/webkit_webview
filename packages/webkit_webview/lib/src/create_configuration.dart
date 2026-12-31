@@ -33,6 +33,7 @@ class WebkitConfiguration {
     this.proxy,
     this.autoplayPolicy,
     this.muted,
+    this.userAgent,
   });
 
   /// The size of the window, and the size headless pages are laid out at.
@@ -63,6 +64,9 @@ class WebkitConfiguration {
   /// is heard.
   final bool? muted;
 
+  /// Replaces the webview's default user agent before the first page loads.
+  final String? userAgent;
+
   /// The policy that applies, with its default resolved.
   WebkitAutoplayPolicy? get effectiveAutoplayPolicy =>
       autoplayPolicy ?? (headless ? WebkitAutoplayPolicy.allow : null);
@@ -79,5 +83,6 @@ class WebkitConfiguration {
     'proxy': proxy?.toMap(),
     'autoplayPolicy': effectiveAutoplayPolicy?.name,
     'muted': effectiveMuted,
+    'userAgent': userAgent,
   };
 }

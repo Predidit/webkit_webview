@@ -50,6 +50,10 @@ abstract class WebkitWebview {
   /// Appends a string to the webview's user agent.
   Future<void> setApplicationNameForUserAgent(String applicationName);
 
+  /// Replaces the webview's user agent. Pass `null` or an empty string to restore WebKit's default.
+  /// To keep WebKit's default and only append a suffix, use [setApplicationNameForUserAgent].
+  Future<void> setUserAgent(String? userAgent);
+
   /// Navigates to the previous page in the history.
   Future<void> back();
 

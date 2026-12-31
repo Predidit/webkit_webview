@@ -78,8 +78,12 @@ void main() {
     }
   }
 
-  Future<WebkitEmbeddedWebview> show(WidgetTester tester, GlobalKey key) async {
-    final webview = await WebkitWindow.createEmbedded();
+  Future<WebkitEmbeddedWebview> show(
+    WidgetTester tester,
+    GlobalKey key, {
+    WebkitConfiguration configuration = const WebkitConfiguration(),
+  }) async {
+    final webview = await WebkitWindow.createEmbedded(configuration: configuration);
     await tester.pumpWidget(
       MaterialApp(
         home: Align(
@@ -174,7 +178,11 @@ void main() {
 
   testWidgets('an embedded webview loads HTML over the host channel', (WidgetTester tester) async {
     final key = GlobalKey();
-    final webview = await show(tester, key);
+    final webview = await show(
+      tester,
+      key,
+      configuration: const WebkitConfiguration(userAgent: 'EmbeddedAgent/1.0'),
+    );
     final messages = <String>[];
     webview.addOnWebMessageReceivedCallback(messages.add);
     webview.loadHtml(
@@ -188,6 +196,12 @@ void main() {
     );
     expect(await webview.evaluateJavaScript('document.title'), '"inline"');
     expect(await webview.evaluateJavaScript('location.href'), '"$page"');
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/1.0"');
+
+    await webview.setUserAgent('EmbeddedAgent/2.0');
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/2.0"');
+    await webview.setUserAgent(null);
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), isNot('"EmbeddedAgent/2.0"'));
 
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));

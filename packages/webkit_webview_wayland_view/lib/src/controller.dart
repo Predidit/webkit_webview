@@ -111,6 +111,9 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
       _webview.setApplicationNameForUserAgent(applicationName);
 
   @override
+  Future<void> setUserAgent(String? userAgent) => _webview.setUserAgent(userAgent);
+
+  @override
   Future<void> back() => _webview.back();
 
   @override

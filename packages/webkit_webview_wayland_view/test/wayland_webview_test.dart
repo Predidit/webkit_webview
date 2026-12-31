@@ -81,12 +81,15 @@ void main() {
     calls.clear();
     controller.launch('https://example.com');
     controller.loadHtml('<p>hi</p>', baseUrl: 'https://example.com/');
+    await controller.setUserAgent('CustomAgent/1.0');
     await pumpEventQueue();
-    expect(methods(), <String>['launch', 'loadHtml']);
+    expect(methods(), <String>['launch', 'loadHtml', 'setUserAgent']);
     expect(argsOf(calls[0])['viewId'], 21);
     expect(argsOf(calls[1])['viewId'], 21);
     expect(argsOf(calls[1])['html'], '<p>hi</p>');
     expect(argsOf(calls[1])['baseUrl'], 'https://example.com/');
+    expect(argsOf(calls[2])['viewId'], 21);
+    expect(argsOf(calls[2])['userAgent'], 'CustomAgent/1.0');
   }, skip: skip);
 
   test('a failed host disposes the compositor', () async {

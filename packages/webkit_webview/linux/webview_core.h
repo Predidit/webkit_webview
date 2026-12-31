@@ -56,6 +56,7 @@ struct WebviewOptions {
   std::string proxy_url;  // empty: the system's proxy settings
   int autoplay = -1;      // a WebKitAutoplayPolicy, or -1 for WebKit's default
   bool muted = false;
+  std::string user_agent;  // empty: WebKit's default user agent
 
   // Reads WebkitConfiguration.toMap() as sent by Dart.
   static WebviewOptions FromVariant(GVariant* dict);
@@ -106,6 +107,7 @@ class WebviewCore final {
   void LoadHtml(const std::string& html, const std::string& base_url);
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
   void SetApplicationNameForUserAgent(const std::string& name);
+  void SetUserAgent(const std::string& user_agent);
   void GetAllCookies(Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
   void Send(const char* name, GVariant* args);

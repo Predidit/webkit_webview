@@ -73,6 +73,7 @@ void main() {
           WebkitUserScript(source: 'b()', forAllFrames: false),
         ],
         proxy: WebkitProxy(host: '127.0.0.1', port: 7890),
+        userAgent: 'CustomAgent/1.0',
       ),
     );
     final create = calls.single;
@@ -89,6 +90,7 @@ void main() {
       'proxy': <String, Object?>{'host': '127.0.0.1', 'port': 7890},
       'autoplayPolicy': null,
       'muted': false,
+      'userAgent': 'CustomAgent/1.0',
     });
   });
 
@@ -123,6 +125,8 @@ void main() {
     webview.loadHtml('<a href="/next">next</a>', baseUrl: 'https://example.com/');
     webview.addScriptToExecuteOnDocumentCreated('x()');
     await webview.setApplicationNameForUserAgent(' Test/1');
+    await webview.setUserAgent('CustomAgent/2.0');
+    await webview.setUserAgent(null);
     await webview.back();
     await webview.forward();
     await webview.reload();
@@ -137,6 +141,8 @@ void main() {
       'loadHtml',
       'addScriptToExecuteOnDocumentCreated',
       'setApplicationNameForUserAgent',
+      'setUserAgent',
+      'setUserAgent',
       'back',
       'forward',
       'reload',
@@ -154,7 +160,9 @@ void main() {
     expect(argsOf(calls[2])['baseUrl'], 'https://example.com/');
     expect(argsOf(calls[3])['javaScript'], 'x()');
     expect(argsOf(calls[4])['applicationName'], ' Test/1');
-    expect(argsOf(calls[9])['javaScriptString'], '1 + 1');
+    expect(argsOf(calls[5])['userAgent'], 'CustomAgent/2.0');
+    expect(argsOf(calls[6])['userAgent'], isNull);
+    expect(argsOf(calls[11])['javaScriptString'], '1 + 1');
   });
 
   test('cookies are parsed', () async {
