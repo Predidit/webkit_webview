@@ -1,6 +1,6 @@
 name: webkit_webview_wayland_view
 description: "Embeds webkit_webview webviews in the Flutter UI on Linux, drawn by a nested Wayland compositor (wayland_native_view) so Flutter widgets can overlay the page."
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/Predidit/webkit_webview/tree/main/packages/webkit_webview_wayland_view
 issue_tracker: https://github.com/Predidit/webkit_webview/issues
 topics:

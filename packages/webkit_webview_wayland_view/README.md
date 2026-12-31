@@ -15,7 +15,7 @@ Add the package; it registers itself as webkit_webview's embedder when the appli
 
 ```yaml
 dependencies:
-  webkit_webview_wayland_view: ^0.1.0
+  webkit_webview_wayland_view: ^0.2.0
 ```
 
 With webkit_webview's API:
