@@ -97,6 +97,15 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
   ValueListenable<bool> get isNavigating => _webview.isNavigating;
 
   @override
+  ValueListenable<String?> get url => _webview.url;
+
+  @override
+  ValueListenable<String> get title => _webview.title;
+
+  @override
+  ValueListenable<double> get progress => _webview.progress;
+
+  @override
   void launch(String url) => _webview.launch(url);
 
   @override

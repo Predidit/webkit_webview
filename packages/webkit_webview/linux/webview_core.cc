@@ -276,6 +276,9 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
   g_signal_connect(webview_, "create", G_CALLBACK(OnCreate), this);
   g_signal_connect(webview_, "load-changed", G_CALLBACK(OnLoadChanged), this);
   g_signal_connect(webview_, "load-failed", G_CALLBACK(OnLoadFailed), this);
+  g_signal_connect(webview_, "notify::uri", G_CALLBACK(OnNotifyUri), this);
+  g_signal_connect(webview_, "notify::title", G_CALLBACK(OnNotifyTitle), this);
+  g_signal_connect(webview_, "notify::estimated-load-progress", G_CALLBACK(OnNotifyProgress), this);
   g_signal_connect(webview_, "decide-policy", G_CALLBACK(OnDecidePolicy), this);
 
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
@@ -623,6 +626,7 @@ void WebviewCore::OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
   g_variant_builder_add(&args, "{sv}", "canGoForward",
                         g_variant_new_boolean(webkit_web_view_can_go_forward(web_view)));
   self->Send("onHistoryChanged", g_variant_builder_end(&args));
+  self->EmitUrlChanged(web_view);
   if (event == WEBKIT_LOAD_STARTED) {
     self->Send("onNavigationStarted", EmptyDict());
   } else if (event == WEBKIT_LOAD_COMMITTED) {
@@ -633,6 +637,44 @@ void WebviewCore::OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
   } else if (event == WEBKIT_LOAD_FINISHED) {
     self->Send("onNavigationCompleted", EmptyDict());
   }
+}
+
+void WebviewCore::EmitUrlChanged(WebKitWebView* web_view) {
+  const gchar* uri = webkit_web_view_get_uri(web_view);
+  if (uri == nullptr || *uri == '\0' || last_url_ == uri) return;
+  last_url_ = uri;
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "url", g_variant_new_string(uri));
+  Send("onUrlChanged", g_variant_builder_end(&args));
+}
+
+void WebviewCore::EmitTitleChanged(WebKitWebView* web_view) {
+  const std::string title = NonNull(webkit_web_view_get_title(web_view));
+  if (last_title_ == title) return;
+  last_title_ = title;
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "title", g_variant_new_string(title.c_str()));
+  Send("onTitleChanged", g_variant_builder_end(&args));
+}
+
+void WebviewCore::OnNotifyUri(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  static_cast<WebviewCore*>(user_data)->EmitUrlChanged(web_view);
+}
+
+void WebviewCore::OnNotifyTitle(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  static_cast<WebviewCore*>(user_data)->EmitTitleChanged(web_view);
+}
+
+void WebviewCore::OnNotifyProgress(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  auto* self = static_cast<WebviewCore*>(user_data);
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(
+      &args, "{sv}", "progress",
+      g_variant_new_double(webkit_web_view_get_estimated_load_progress(web_view)));
+  self->Send("onProgressChanged", g_variant_builder_end(&args));
 }
 
 gboolean WebviewCore::OnLoadFailed(WebKitWebView*, WebKitLoadEvent, const gchar* failing_uri,

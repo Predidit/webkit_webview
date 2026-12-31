@@ -63,6 +63,15 @@ abstract class WebkitWebview {
   /// Whether the webview is currently loading a page.
   ValueListenable<bool> get isNavigating;
 
+  /// The current page URL, or `null` before any page loads.
+  ValueListenable<String?> get url;
+
+  /// The current page title, or an empty string when unavailable.
+  ValueListenable<String> get title;
+
+  /// The estimated load progress of the current page, from `0.0` to `1.0`.
+  ValueListenable<double> get progress;
+
   /// Navigates to the given URL.
   void launch(String url);
 

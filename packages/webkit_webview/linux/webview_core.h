@@ -95,6 +95,9 @@ class WebviewCore final {
   static void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event, gpointer user_data);
   static gboolean OnLoadFailed(WebKitWebView* web_view, WebKitLoadEvent event,
                                const gchar* failing_uri, GError* error, gpointer user_data);
+  static void OnNotifyUri(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
+  static void OnNotifyTitle(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
+  static void OnNotifyProgress(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
   static void OnWebProcessTerminated(WebKitWebView* web_view,
                                      WebKitWebProcessTerminationReason reason,
                                      gpointer user_data);
@@ -115,6 +118,8 @@ class WebviewCore final {
   void CompleteNavigationRequest(int64_t request_id, bool allow, bool use_default);
   void BeginNavigationChange(bool clear_approved = true);
   void ResolvePendingNavigationDecisions(bool clear_approved = true);
+  void EmitUrlChanged(WebKitWebView* web_view);
+  void EmitTitleChanged(WebKitWebView* web_view);
   void GetAllCookies(Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
   void Send(const char* name, GVariant* args);
@@ -149,6 +154,8 @@ class WebviewCore final {
   int64_t next_nav_request_id_ = 1;
   std::map<int64_t, PendingNavigation> pending_nav_decisions_;
   std::string approved_new_window_url_;
+  std::string last_url_;
+  std::string last_title_;
 
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

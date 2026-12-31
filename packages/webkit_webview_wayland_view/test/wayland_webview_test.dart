@@ -137,6 +137,16 @@ void main() {
     expect(controller.isFullscreen.value, isTrue);
     await toplevel('toplevelFullscreen');
     expect(changes, <bool>[true, false]);
+
+    await send(webviewChannel, 'onUrlChanged', <String, Object?>{
+      'id': 21,
+      'url': 'https://example.com/',
+    });
+    await send(webviewChannel, 'onTitleChanged', <String, Object?>{'id': 21, 'title': 'Example'});
+    await send(webviewChannel, 'onProgressChanged', <String, Object?>{'id': 21, 'progress': 0.75});
+    expect(controller.url.value, 'https://example.com/');
+    expect(controller.title.value, 'Example');
+    expect(controller.progress.value, 0.75);
   }, skip: skip);
 
   test('closing the webview disposes the compositor', () async {

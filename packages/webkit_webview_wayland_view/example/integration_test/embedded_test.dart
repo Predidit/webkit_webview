@@ -200,6 +200,15 @@ void main() {
     );
     expect(await webview.evaluateJavaScript('document.title'), '"inline"');
     expect(await webview.evaluateJavaScript('location.href'), '"$page"');
+    await waitFor(
+      tester,
+      () =>
+          webview.url.value == page.toString() &&
+          webview.title.value == 'inline' &&
+          webview.progress.value == 1.0,
+      () =>
+          'embedded state: url=${webview.url.value} title=${webview.title.value} progress=${webview.progress.value}',
+    );
     expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/1.0"');
 
     await webview.setUserAgent('EmbeddedAgent/2.0');

@@ -20,6 +20,12 @@ class WebkitWebviewImpl extends WebkitWebview {
 
   final ValueNotifier<bool> _isNavigating = ValueNotifier<bool>(false);
 
+  final ValueNotifier<String?> _url = ValueNotifier<String?>(null);
+
+  final ValueNotifier<String> _title = ValueNotifier<String>('');
+
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0.0);
+
   WebkitHistoryChangedCallback? _onHistoryChanged;
 
   WebkitUrlRequestCallback? _onUrlRequestCallback;
@@ -53,7 +59,20 @@ class WebkitWebviewImpl extends WebkitWebview {
   }
 
   void onNavigationCompleted() {
+    _progress.value = 1.0;
     _isNavigating.value = false;
+  }
+
+  void onUrlChanged(String url) {
+    _url.value = url;
+  }
+
+  void onTitleChanged(String title) {
+    _title.value = title;
+  }
+
+  void onProgressChanged(double progress) {
+    _progress.value = progress;
   }
 
   void onUrlRequested(String url) {
@@ -111,6 +130,15 @@ class WebkitWebviewImpl extends WebkitWebview {
 
   @override
   ValueListenable<bool> get isNavigating => _isNavigating;
+
+  @override
+  ValueListenable<String?> get url => _url;
+
+  @override
+  ValueListenable<String> get title => _title;
+
+  @override
+  ValueListenable<double> get progress => _progress;
 
   Map<String, Object?> _args([Map<String, Object?>? args]) => <String, Object?>{
     'viewId': viewId,

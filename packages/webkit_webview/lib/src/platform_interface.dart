@@ -113,6 +113,12 @@ class MethodChannelWebkitWebview extends WebkitWebviewPlatform {
         webview.onNavigationStarted();
       case 'onNavigationCompleted':
         webview.onNavigationCompleted();
+      case 'onUrlChanged':
+        webview.onUrlChanged(args['url']! as String);
+      case 'onTitleChanged':
+        webview.onTitleChanged(args['title']! as String);
+      case 'onProgressChanged':
+        webview.onProgressChanged((args['progress']! as num).toDouble());
       case 'onUrlRequested':
         webview.onUrlRequested(args['url']! as String);
       case 'onNavigationRequest':

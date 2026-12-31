@@ -192,6 +192,14 @@ void main() {
     await waitFor(() => messages.contains('plain:loaded') && completed >= 1, () => '$messages');
     expect(started, greaterThanOrEqualTo(1));
     expect(requested, contains(plain));
+    await waitFor(
+      () =>
+          webview.url.value == plain &&
+          webview.title.value == 'plain' &&
+          webview.progress.value == 1.0,
+      () =>
+          'page state: url=${webview.url.value} title=${webview.title.value} progress=${webview.progress.value}',
+    );
 
     // Scripts and their JSON results.
     expect(await webview.evaluateJavaScript('document.title'), '"plain"');
@@ -240,6 +248,13 @@ void main() {
       () async => await webview.evaluateJavaScript('window.injected') == '42',
       () => 'the injected script',
     );
+
+    // SPA history.pushState updates url; navigating to a page without <title> clears title.
+    final pushed = site.url('/spa').toString();
+    await webview.evaluateJavaScript("history.pushState({}, '', '/spa')");
+    await waitFor(() => webview.url.value == pushed, () => 'pushed url: ${webview.url.value}');
+    webview.loadHtml('<!doctype html><p>untitled</p>');
+    await waitFor(() => webview.title.value.isEmpty, () => 'cleared title: ${webview.title.value}');
 
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));

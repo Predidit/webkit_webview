@@ -221,6 +221,20 @@ void main() {
     await sendEvent('onNavigationStarted', <String, Object?>{'id': firstId});
     expect(first.isNavigating.value, isTrue);
     expect(second.isNavigating.value, isFalse);
+    expect(first.url.value, isNull);
+    expect(first.title.value, '');
+    expect(first.progress.value, 0.0);
+    await sendEvent('onUrlChanged', <String, Object?>{'id': firstId, 'url': 'https://a.test/'});
+    await sendEvent('onTitleChanged', <String, Object?>{'id': firstId, 'title': 'Page A'});
+    await sendEvent('onProgressChanged', <String, Object?>{'id': firstId, 'progress': 0.5});
+    expect(first.url.value, 'https://a.test/');
+    expect(first.title.value, 'Page A');
+    expect(first.progress.value, 0.5);
+    expect(second.url.value, isNull);
+    expect(second.title.value, '');
+    expect(second.progress.value, 0.0);
+    await sendEvent('onTitleChanged', <String, Object?>{'id': firstId, 'title': ''});
+    expect(first.title.value, '');
     await sendEvent('onHistoryChanged', <String, Object?>{
       'id': firstId,
       'canGoBack': true,
@@ -238,6 +252,7 @@ void main() {
     });
     await sendEvent('onNavigationCompleted', <String, Object?>{'id': firstId});
     expect(first.isNavigating.value, isFalse);
+    expect(first.progress.value, 1.0);
     await sendEvent('onNavigationStarted', <String, Object?>{'id': firstId});
     await sendEvent('onWebProcessTerminated', <String, Object?>{
       'id': firstId,
