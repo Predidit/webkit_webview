@@ -1,3 +1,19 @@
+## 0.2.0
+
+- **Breaking:** `setApplicationNameForUserAgent` is removed. `setUserAgent` replaces the whole user
+  agent, and `null` restores WebKit's default; `WebkitConfiguration.userAgent` sets it from the
+  start.
+- **Breaking:** `WebkitWebview` has new members, which classes that implement it have to add.
+  Embedded webviews need webkit_webview_wayland_view 0.2.0.
+- Add `loadHtml`, which shows an HTML string, with an optional base URL.
+- Add `setOnNavigationRequestCallback`, which allows or cancels navigations asynchronously,
+  including those to custom URL schemes.
+- Add `url`, `title` and `progress`, which follow the state of the page.
+- Add `WebkitConfiguration.incognito` for webviews that keep their cookies and website data in
+  memory, apart from those of other webviews.
+- Add `clearCookies` and `clearWebsiteData`, on `WebkitWindow` and on each webview, which clear the
+  data without closing webviews.
+
 ## 0.1.2
 
 - Headless webviews no longer hang on machines where painting them is slow. Once a paint took longer
