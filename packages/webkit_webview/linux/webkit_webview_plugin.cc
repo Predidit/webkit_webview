@@ -152,8 +152,10 @@ void HandleMethodCall(WebkitWebviewPlugin* self, FlMethodCall* call) {
                 ? self->views->find(fl_value_get_int(id_value))
                 : self->views->end();
   if (it == self->views->end()) {
-    // Closing a webview that is already gone (closed by the user a moment ago) is not an error.
-    if (strcmp(method, "close") == 0) {
+    // Closing a webview that is already gone (closed by the user a moment ago), or updating or
+    // answering navigation decisions for it, is not an error.
+    if (strcmp(method, "close") == 0 || strcmp(method, "completeNavigationRequest") == 0 ||
+        strcmp(method, "setNavigationRequestEnabled") == 0) {
       fl_method_call_respond_success(call, nullptr, nullptr);
     } else {
       fl_method_call_respond_error(call, kErrorCode, "can not found webview for viewId", nullptr,

@@ -24,6 +24,10 @@ class WebkitWebviewImpl extends WebkitWebview {
 
   WebkitUrlRequestCallback? _onUrlRequestCallback;
 
+  WebkitNavigationRequestCallback? _onNavigationRequest;
+
+  bool _navigationRequestEnabled = false;
+
   final Set<WebkitMessageCallback> _onWebMessageReceivedCallbacks = <WebkitMessageCallback>{};
 
   WebkitProcessTerminatedCallback? _onWebProcessTerminated;
@@ -54,6 +58,38 @@ class WebkitWebviewImpl extends WebkitWebview {
 
   void onUrlRequested(String url) {
     _onUrlRequestCallback?.call(url);
+  }
+
+  void onNavigationRequest(int requestId, WebkitNavigationRequest request) {
+    final callback = _onNavigationRequest;
+    if (callback == null) {
+      _completeNavigationRequest(requestId, useDefault: true);
+      return;
+    }
+    unawaited(
+      Future<bool>.sync(() => callback(request)).then(
+        (bool allow) => _completeNavigationRequest(requestId, allow: allow),
+        onError: (Object error, StackTrace stack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'webkit_webview',
+              context: ErrorDescription('while deciding navigation to ${request.url}'),
+            ),
+          );
+          _completeNavigationRequest(requestId, allow: false);
+        },
+      ),
+    );
+  }
+
+  void _completeNavigationRequest(int requestId, {bool allow = false, bool useDefault = false}) {
+    if (_closed) return;
+    _send('completeNavigationRequest', <String, Object?>{
+      'requestId': requestId,
+      if (useDefault) 'useDefault': true else 'allow': allow,
+    });
   }
 
   void onWebMessageReceived(String message) {
@@ -141,6 +177,15 @@ class WebkitWebviewImpl extends WebkitWebview {
   @override
   void setOnUrlRequestCallback(WebkitUrlRequestCallback? callback) {
     _onUrlRequestCallback = callback;
+  }
+
+  @override
+  void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback) {
+    _onNavigationRequest = callback;
+    final enabled = callback != null;
+    if (_closed || _navigationRequestEnabled == enabled) return;
+    _navigationRequestEnabled = enabled;
+    _send('setNavigationRequestEnabled', <String, Object?>{'enabled': enabled});
   }
 
   @override

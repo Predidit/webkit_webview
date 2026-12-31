@@ -57,7 +57,11 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((HttpRequest request) {
       request.response.headers.contentType = ContentType.html;
-      request.response.write(kPage);
+      if (request.uri.path == '/next') {
+        request.response.write('<!doctype html><title>next</title><p>next</p>');
+      } else {
+        request.response.write(kPage);
+      }
       request.response.close();
     });
     page = Uri.parse('http://127.0.0.1:${server.port}/');
@@ -202,6 +206,29 @@ void main() {
     expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/2.0"');
     await webview.setUserAgent(null);
     expect(await webview.evaluateJavaScript('navigator.userAgent'), isNot('"EmbeddedAgent/2.0"'));
+
+    // Async navigation interception over the host D-Bus connection.
+    final next = page.resolve('/next').toString();
+    final blocked = <String>[];
+    webview.setOnNavigationRequestCallback((WebkitNavigationRequest request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      if (request.url == next) {
+        blocked.add(request.url);
+        return false;
+      }
+      return true;
+    });
+    await webview.evaluateJavaScript("location.href = '$next'");
+    await waitFor(tester, () => blocked.contains(next), () => 'blocked: $blocked');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(await webview.evaluateJavaScript('document.title'), '"inline"');
+    webview.setOnNavigationRequestCallback(null);
+    await webview.evaluateJavaScript("location.href = '$next'");
+    await waitFor(
+      tester,
+      () async => await webview.evaluateJavaScript('document.title') == '"next"',
+      () => 'unblocked navigation to $next',
+    );
 
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));

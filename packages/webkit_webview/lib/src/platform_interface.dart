@@ -115,6 +115,15 @@ class MethodChannelWebkitWebview extends WebkitWebviewPlatform {
         webview.onNavigationCompleted();
       case 'onUrlRequested':
         webview.onUrlRequested(args['url']! as String);
+      case 'onNavigationRequest':
+        webview.onNavigationRequest(
+          args['requestId']! as int,
+          WebkitNavigationRequest(
+            url: args['url']! as String,
+            isUserGesture: args['isUserGesture'] as bool? ?? false,
+            isNewWindow: args['isNewWindow'] as bool? ?? false,
+          ),
+        );
       case 'onJavascriptWebMessageReceived':
         webview.onWebMessageReceived(args['message']! as String);
       case 'onWebProcessTerminated':

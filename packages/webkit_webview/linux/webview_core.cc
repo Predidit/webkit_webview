@@ -275,6 +275,7 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
   g_signal_connect(webview_, "web-process-terminated", G_CALLBACK(OnWebProcessTerminated), this);
   g_signal_connect(webview_, "create", G_CALLBACK(OnCreate), this);
   g_signal_connect(webview_, "load-changed", G_CALLBACK(OnLoadChanged), this);
+  g_signal_connect(webview_, "load-failed", G_CALLBACK(OnLoadFailed), this);
   g_signal_connect(webview_, "decide-policy", G_CALLBACK(OnDecidePolicy), this);
 
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
@@ -308,6 +309,7 @@ WebviewCore::~WebviewCore() {
   g_signal_handlers_disconnect_by_data(content_manager_, this);
   g_signal_handlers_disconnect_by_data(webview_, this);
   g_signal_handlers_disconnect_by_data(window_, this);
+  ResolvePendingNavigationDecisions();
   if (!window_destroyed_) gtk_widget_destroy(window_);
   g_object_unref(webview_);
   g_object_unref(content_manager_);
@@ -407,14 +409,35 @@ bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
     SetApplicationNameForUserAgent(LookupString(args, "applicationName"));
   } else if (method == "setUserAgent") {
     SetUserAgent(LookupString(args, "userAgent"));
+  } else if (method == "setNavigationRequestEnabled") {
+    SetNavigationRequestEnabled(LookupBool(args, "enabled", false));
+  } else if (method == "completeNavigationRequest") {
+    CompleteNavigationRequest(LookupInt(args, "requestId", -1), LookupBool(args, "allow", false),
+                              LookupBool(args, "useDefault", false));
   } else if (method == "back") {
-    PostTask([this]() { webkit_web_view_go_back(WEBKIT_WEB_VIEW(webview_)); });
+    PostTask([this]() {
+      WebKitWebView* web_view = WEBKIT_WEB_VIEW(webview_);
+      if (!webkit_web_view_can_go_back(web_view)) return;
+      BeginNavigationChange();
+      webkit_web_view_go_back(web_view);
+    });
   } else if (method == "forward") {
-    PostTask([this]() { webkit_web_view_go_forward(WEBKIT_WEB_VIEW(webview_)); });
+    PostTask([this]() {
+      WebKitWebView* web_view = WEBKIT_WEB_VIEW(webview_);
+      if (!webkit_web_view_can_go_forward(web_view)) return;
+      BeginNavigationChange();
+      webkit_web_view_go_forward(web_view);
+    });
   } else if (method == "reload") {
-    PostTask([this]() { webkit_web_view_reload(WEBKIT_WEB_VIEW(webview_)); });
+    PostTask([this]() {
+      BeginNavigationChange();
+      webkit_web_view_reload(WEBKIT_WEB_VIEW(webview_));
+    });
   } else if (method == "stop") {
-    PostTask([this]() { webkit_web_view_stop_loading(WEBKIT_WEB_VIEW(webview_)); });
+    PostTask([this]() {
+      BeginNavigationChange();
+      webkit_web_view_stop_loading(WEBKIT_WEB_VIEW(webview_));
+    });
   } else if (method == "close") {
     Close();
   } else if (method == "getAllCookies") {
@@ -438,11 +461,15 @@ void WebviewCore::Close() {
 }
 
 void WebviewCore::Navigate(const std::string& url) {
-  PostTask([this, url]() { webkit_web_view_load_uri(WEBKIT_WEB_VIEW(webview_), url.c_str()); });
+  PostTask([this, url]() {
+    BeginNavigationChange();
+    webkit_web_view_load_uri(WEBKIT_WEB_VIEW(webview_), url.c_str());
+  });
 }
 
 void WebviewCore::LoadHtml(const std::string& html, const std::string& base_url) {
   PostTask([this, html, base_url]() {
+    BeginNavigationChange();
     webkit_web_view_load_html(WEBKIT_WEB_VIEW(webview_), html.c_str(),
                               base_url.empty() ? nullptr : base_url.c_str());
   });
@@ -466,6 +493,57 @@ void WebviewCore::SetApplicationNameForUserAgent(const std::string& name) {
 void WebviewCore::SetUserAgent(const std::string& user_agent) {
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
   webkit_settings_set_user_agent(settings, user_agent.empty() ? nullptr : user_agent.c_str());
+}
+
+void WebviewCore::SetNavigationRequestEnabled(bool enabled) {
+  PostTask([this, enabled]() {
+    navigation_decision_enabled_ = enabled;
+    if (!enabled) approved_new_window_url_.clear();
+  });
+}
+
+void WebviewCore::CompleteNavigationRequest(int64_t request_id, bool allow, bool use_default) {
+  PostTask([this, request_id, allow, use_default]() {
+    auto it = pending_nav_decisions_.find(request_id);
+    if (it == pending_nav_decisions_.end()) return;
+    PendingNavigation pending = std::move(it->second);
+    pending_nav_decisions_.erase(it);
+    g_autoptr(WebKitPolicyDecision) decision = pending.decision;
+    if (use_default) {
+      webkit_policy_decision_use(decision);
+      return;
+    }
+    if (!allow) {
+      webkit_policy_decision_ignore(decision);
+      return;
+    }
+    if (pending.is_new_window) {
+      // Ignore the new-window decision so OnCreate neither drops script-initiated popups nor
+      // triggers a second policy check for the same URL.
+      webkit_policy_decision_ignore(decision);
+      if (pending.generation != navigation_generation_) return;
+      BeginNavigationChange();
+      approved_new_window_url_ = std::move(pending.url);
+      webkit_web_view_load_uri(WEBKIT_WEB_VIEW(webview_), approved_new_window_url_.c_str());
+      return;
+    }
+    webkit_policy_decision_use(decision);
+  });
+}
+
+void WebviewCore::BeginNavigationChange(bool clear_approved) {
+  ++navigation_generation_;
+  ResolvePendingNavigationDecisions(clear_approved);
+}
+
+void WebviewCore::ResolvePendingNavigationDecisions(bool clear_approved) {
+  std::map<int64_t, PendingNavigation> pending = std::move(pending_nav_decisions_);
+  pending_nav_decisions_.clear();
+  if (clear_approved) approved_new_window_url_.clear();
+  for (auto& item : pending) {
+    g_autoptr(WebKitPolicyDecision) decision = item.second.decision;
+    webkit_policy_decision_ignore(decision);
+  }
 }
 
 void WebviewCore::GetAllCookies(Reply reply) {
@@ -547,9 +625,24 @@ void WebviewCore::OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
   self->Send("onHistoryChanged", g_variant_builder_end(&args));
   if (event == WEBKIT_LOAD_STARTED) {
     self->Send("onNavigationStarted", EmptyDict());
+  } else if (event == WEBKIT_LOAD_COMMITTED) {
+    const char* uri = webkit_web_view_get_uri(web_view);
+    const bool matches_approved = !self->approved_new_window_url_.empty() &&
+                                  g_strcmp0(uri, self->approved_new_window_url_.c_str()) == 0;
+    self->BeginNavigationChange(matches_approved);
   } else if (event == WEBKIT_LOAD_FINISHED) {
     self->Send("onNavigationCompleted", EmptyDict());
   }
+}
+
+gboolean WebviewCore::OnLoadFailed(WebKitWebView*, WebKitLoadEvent, const gchar* failing_uri,
+                                   GError*, gpointer user_data) {
+  auto* self = static_cast<WebviewCore*>(user_data);
+  if (!self->approved_new_window_url_.empty() &&
+      g_strcmp0(failing_uri, self->approved_new_window_url_.c_str()) == 0) {
+    self->approved_new_window_url_.clear();
+  }
+  return FALSE;
 }
 
 // The web process is separate: when it dies the page is gone and no load or script message event
@@ -566,27 +659,59 @@ void WebviewCore::OnWebProcessTerminated(WebKitWebView* web_view,
   }
   g_warning("[webkit_webview] web process terminated (%s), uri: %s", text,
             NonNull(webkit_web_view_get_uri(web_view)));
+  self->ResolvePendingNavigationDecisions();
   GVariantBuilder args;
   g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
   g_variant_builder_add(&args, "{sv}", "reason", g_variant_new_string(text));
   self->Send("onWebProcessTerminated", g_variant_builder_end(&args));
 }
 
-// Reports navigations. The decision itself is left to WebKit.
+// Reports navigations, and holds the policy decision when Dart registered a decision callback.
 gboolean WebviewCore::OnDecidePolicy(WebKitWebView*, WebKitPolicyDecision* decision,
                                      WebKitPolicyDecisionType type, gpointer user_data) {
   auto* self = static_cast<WebviewCore*>(user_data);
+  if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION &&
+      type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+    return FALSE;
+  }
+  WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(
+      WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+  WebKitURIRequest* request = webkit_navigation_action_get_request(action);
+  const char* url = NonNull(request != nullptr ? webkit_uri_request_get_uri(request) : nullptr);
   if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
-    WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(
-        WEBKIT_NAVIGATION_POLICY_DECISION(decision));
-    WebKitURIRequest* request = webkit_navigation_action_get_request(action);
     GVariantBuilder args;
     g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&args, "{sv}", "url",
-                          g_variant_new_string(NonNull(webkit_uri_request_get_uri(request))));
+    g_variant_builder_add(&args, "{sv}", "url", g_variant_new_string(url));
     self->Send("onUrlRequested", g_variant_builder_end(&args));
+    if (!self->approved_new_window_url_.empty() && url == self->approved_new_window_url_ &&
+        webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_OTHER &&
+        !webkit_navigation_action_is_redirect(action) &&
+        !webkit_navigation_action_is_user_gesture(action)) {
+      self->approved_new_window_url_.clear();
+      return FALSE;
+    }
   }
-  return FALSE;
+  if (!self->navigation_decision_enabled_) return FALSE;
+  const bool is_new_window = type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION;
+  if (is_new_window && (*url == '\0' || g_strcmp0(url, "about:blank") == 0)) return FALSE;
+
+  const int64_t request_id = self->next_nav_request_id_++;
+  PendingNavigation pending;
+  pending.decision = WEBKIT_POLICY_DECISION(g_object_ref(decision));
+  pending.is_new_window = is_new_window;
+  pending.generation = self->navigation_generation_;
+  pending.url = url;
+  self->pending_nav_decisions_[request_id] = std::move(pending);
+
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "requestId", g_variant_new_int64(request_id));
+  g_variant_builder_add(&args, "{sv}", "url", g_variant_new_string(url));
+  g_variant_builder_add(&args, "{sv}", "isUserGesture",
+                        g_variant_new_boolean(webkit_navigation_action_is_user_gesture(action)));
+  g_variant_builder_add(&args, "{sv}", "isNewWindow", g_variant_new_boolean(is_new_window));
+  self->Send("onNavigationRequest", g_variant_builder_end(&args));
+  return TRUE;
 }
 
 void PrepareProcess() {

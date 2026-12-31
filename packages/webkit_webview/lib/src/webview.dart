@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'cookie.dart';
@@ -8,6 +10,30 @@ typedef WebkitHistoryChangedCallback = void Function(bool canGoBack, bool canGoF
 ///
 /// The returned value is not used: the navigation always proceeds.
 typedef WebkitUrlRequestCallback = bool Function(String url);
+
+/// A navigation request reported before WebKit commits it.
+class WebkitNavigationRequest {
+  const WebkitNavigationRequest({
+    required this.url,
+    required this.isUserGesture,
+    required this.isNewWindow,
+  });
+
+  /// The target URL of the navigation request.
+  final String url;
+
+  /// Whether the navigation was triggered by a user gesture.
+  final bool isUserGesture;
+
+  /// Whether WebKit classifies the request as a new-window action (for example `target="_blank"`
+  /// links or user-initiated `window.open()`).
+  final bool isNewWindow;
+}
+
+/// Decides whether a [WebkitNavigationRequest] should proceed.
+///
+/// Return `true` to allow the navigation or `false` to cancel it.
+typedef WebkitNavigationRequestCallback = FutureOr<bool> Function(WebkitNavigationRequest request);
 
 /// Callback when the page posts a message (see [WebkitWebview.addOnWebMessageReceivedCallback]).
 typedef WebkitMessageCallback = void Function(String message);
@@ -70,6 +96,17 @@ abstract class WebkitWebview {
   void setOnHistoryChangedCallback(WebkitHistoryChangedCallback? callback);
 
   void setOnUrlRequestCallback(WebkitUrlRequestCallback? callback);
+
+  /// Registers a callback that can asynchronously allow (`true`) or cancel (`false`) navigations
+  /// before WebKit commits them.
+  ///
+  /// Does not distinguish main-frame from subframe navigations. Cancelled non-`isNewWindow`
+  /// requests still report [setOnUrlRequestCallback] first. For
+  /// [WebkitNavigationRequest.isNewWindow], returning `true` loads the URL with GET (without
+  /// opener, headers, or body) in this view once (including script popups; empty and `about:blank`
+  /// are ignored). Navigation changes, main-frame commits, and web-process termination ignore any
+  /// pending decisions; setting `null` only affects subsequent requests.
+  void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback);
 
   /// Registers a callback for messages posted by the page through
   /// `window.webkit.messageHandlers.msgToNative.postMessage(message)`. Only strings are delivered.

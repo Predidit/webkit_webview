@@ -134,6 +134,10 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
       _webview.setOnUrlRequestCallback(callback);
 
   @override
+  void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback) =>
+      _webview.setOnNavigationRequestCallback(callback);
+
+  @override
   void addOnWebMessageReceivedCallback(WebkitMessageCallback callback) =>
       _webview.addOnWebMessageReceivedCallback(callback);
 

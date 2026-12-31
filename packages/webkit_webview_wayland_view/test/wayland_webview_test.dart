@@ -82,14 +82,32 @@ void main() {
     controller.launch('https://example.com');
     controller.loadHtml('<p>hi</p>', baseUrl: 'https://example.com/');
     await controller.setUserAgent('CustomAgent/1.0');
+    controller.setOnNavigationRequestCallback((WebkitNavigationRequest request) async {
+      return !request.url.startsWith('blocked:');
+    });
+    await send(webviewChannel, 'onNavigationRequest', <String, Object?>{
+      'id': 21,
+      'requestId': 7,
+      'url': 'blocked:item',
+      'isUserGesture': true,
+      'isNewWindow': false,
+    });
     await pumpEventQueue();
-    expect(methods(), <String>['launch', 'loadHtml', 'setUserAgent']);
+    expect(methods(), <String>[
+      'launch',
+      'loadHtml',
+      'setUserAgent',
+      'setNavigationRequestEnabled',
+      'completeNavigationRequest',
+    ]);
     expect(argsOf(calls[0])['viewId'], 21);
     expect(argsOf(calls[1])['viewId'], 21);
     expect(argsOf(calls[1])['html'], '<p>hi</p>');
     expect(argsOf(calls[1])['baseUrl'], 'https://example.com/');
     expect(argsOf(calls[2])['viewId'], 21);
     expect(argsOf(calls[2])['userAgent'], 'CustomAgent/1.0');
+    expect(argsOf(calls[3]), <String, Object?>{'viewId': 21, 'enabled': true});
+    expect(argsOf(calls[4]), <String, Object?>{'viewId': 21, 'requestId': 7, 'allow': false});
   }, skip: skip);
 
   test('a failed host disposes the compositor', () async {

@@ -6,6 +6,7 @@
 #include <webkit2/webkit2.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -92,6 +93,8 @@ class WebviewCore final {
   static GtkWidget* OnCreate(WebKitWebView* web_view, WebKitNavigationAction* action,
                              gpointer user_data);
   static void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event, gpointer user_data);
+  static gboolean OnLoadFailed(WebKitWebView* web_view, WebKitLoadEvent event,
+                               const gchar* failing_uri, GError* error, gpointer user_data);
   static void OnWebProcessTerminated(WebKitWebView* web_view,
                                      WebKitWebProcessTerminationReason reason,
                                      gpointer user_data);
@@ -108,6 +111,10 @@ class WebviewCore final {
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
   void SetApplicationNameForUserAgent(const std::string& name);
   void SetUserAgent(const std::string& user_agent);
+  void SetNavigationRequestEnabled(bool enabled);
+  void CompleteNavigationRequest(int64_t request_id, bool allow, bool use_default);
+  void BeginNavigationChange(bool clear_approved = true);
+  void ResolvePendingNavigationDecisions(bool clear_approved = true);
   void GetAllCookies(Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
   void Send(const char* name, GVariant* args);
@@ -127,8 +134,21 @@ class WebviewCore final {
   WebKitUserContentManager* content_manager_ = nullptr;  // strong reference
   bool window_destroyed_ = false;
 
+  struct PendingNavigation {
+    WebKitPolicyDecision* decision = nullptr;
+    bool is_new_window = false;
+    uint64_t generation = 0;
+    std::string url;
+  };
+
   guint headless_frame_ = 0;
   cairo_surface_t* headless_target_ = nullptr;
+
+  bool navigation_decision_enabled_ = false;
+  uint64_t navigation_generation_ = 0;
+  int64_t next_nav_request_id_ = 1;
+  std::map<int64_t, PendingNavigation> pending_nav_decisions_;
+  std::string approved_new_window_url_;
 
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
