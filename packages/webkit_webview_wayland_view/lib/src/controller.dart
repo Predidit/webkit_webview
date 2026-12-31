@@ -100,6 +100,9 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
   void launch(String url) => _webview.launch(url);
 
   @override
+  void loadHtml(String html, {String? baseUrl}) => _webview.loadHtml(html, baseUrl: baseUrl);
+
+  @override
   void addScriptToExecuteOnDocumentCreated(String javaScript) =>
       _webview.addScriptToExecuteOnDocumentCreated(javaScript);
 

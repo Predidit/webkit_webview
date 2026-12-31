@@ -40,6 +40,10 @@ abstract class WebkitWebview {
   /// Navigates to the given URL.
   void launch(String url);
 
+  /// Loads [html] as the page content.
+  /// When [baseUrl] is given, relative URLs in [html] resolve against it.
+  void loadHtml(String html, {String? baseUrl});
+
   /// Adds a script that runs in the top frame of every page, before the page starts to load.
   void addScriptToExecuteOnDocumentCreated(String javaScript);
 

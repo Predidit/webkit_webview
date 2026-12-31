@@ -96,6 +96,10 @@ class WebkitWebviewImpl extends WebkitWebview {
   void launch(String url) => _send('launch', <String, Object?>{'url': url});
 
   @override
+  void loadHtml(String html, {String? baseUrl}) =>
+      _send('loadHtml', <String, Object?>{'html': html, 'baseUrl': baseUrl});
+
+  @override
   void addScriptToExecuteOnDocumentCreated(String javaScript) {
     assert(javaScript.trim().isNotEmpty);
     _send('addScriptToExecuteOnDocumentCreated', <String, Object?>{'javaScript': javaScript});

@@ -119,6 +119,8 @@ void main() {
     answer = (MethodCall call) => call.method == 'evaluateJavaScript' ? '"ok"' : null;
 
     webview.launch('https://example.com');
+    webview.loadHtml('<p>hi</p>');
+    webview.loadHtml('<a href="/next">next</a>', baseUrl: 'https://example.com/');
     webview.addScriptToExecuteOnDocumentCreated('x()');
     await webview.setApplicationNameForUserAgent(' Test/1');
     await webview.back();
@@ -131,6 +133,8 @@ void main() {
 
     expect(calls.map((MethodCall c) => c.method), <String>[
       'launch',
+      'loadHtml',
+      'loadHtml',
       'addScriptToExecuteOnDocumentCreated',
       'setApplicationNameForUserAgent',
       'back',
@@ -144,9 +148,13 @@ void main() {
       expect(argsOf(call)['viewId'], id);
     }
     expect(argsOf(calls[0])['url'], 'https://example.com');
-    expect(argsOf(calls[1])['javaScript'], 'x()');
-    expect(argsOf(calls[2])['applicationName'], ' Test/1');
-    expect(argsOf(calls[7])['javaScriptString'], '1 + 1');
+    expect(argsOf(calls[1])['html'], '<p>hi</p>');
+    expect(argsOf(calls[1])['baseUrl'], isNull);
+    expect(argsOf(calls[2])['html'], '<a href="/next">next</a>');
+    expect(argsOf(calls[2])['baseUrl'], 'https://example.com/');
+    expect(argsOf(calls[3])['javaScript'], 'x()');
+    expect(argsOf(calls[4])['applicationName'], ' Test/1');
+    expect(argsOf(calls[9])['javaScriptString'], '1 + 1');
   });
 
   test('cookies are parsed', () async {

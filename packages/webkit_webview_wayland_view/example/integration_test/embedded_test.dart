@@ -172,6 +172,29 @@ void main() {
     await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
   });
 
+  testWidgets('an embedded webview loads HTML over the host channel', (WidgetTester tester) async {
+    final key = GlobalKey();
+    final webview = await show(tester, key);
+    final messages = <String>[];
+    webview.addOnWebMessageReceivedCallback(messages.add);
+    webview.loadHtml(
+      kPage.replaceFirst('<title>embedded</title>', '<title>inline</title>'),
+      baseUrl: page.toString(),
+    );
+    await waitFor(
+      tester,
+      () => messages.contains('ready'),
+      () => 'inline embedded page: $messages',
+    );
+    expect(await webview.evaluateJavaScript('document.title'), '"inline"');
+    expect(await webview.evaluateJavaScript('location.href'), '"$page"');
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+    final controller = webview as WebkitWaylandController;
+    await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
+  });
+
   testWidgets('a host that dies is reported as a crash and closes the webview', (
     WidgetTester tester,
   ) async {

@@ -55,7 +55,7 @@ Pages send messages with `window.webkit.messageHandlers.msgToNative.postMessage(
 | `WebkitWindow.create`                 | Creates a webview in a window, or headless. `WebkitConfiguration`: window size and title, `userScripts`, `headless`, `proxy`, `autoplayPolicy`, `muted` |
 | `WebkitWindow.createEmbedded`         | Creates a webview shown by the `WebkitView` widget (needs an embedding package) |
 | `WebkitWindow.clearAll`               | Closes every webview, then clears cookies and website data   |
-| `WebkitWebview`                       | `launch`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `evaluateJavaScript`, `getAllCookies`, `setApplicationNameForUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, page messages and web process termination |
+| `WebkitWebview`                       | `launch`, `loadHtml`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `evaluateJavaScript`, `getAllCookies`, `setApplicationNameForUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, page messages and web process termination |
 | `WebkitUserScript`                    | A script injected at document start or end, in every frame or the main one |
 | `WebkitCookie`                        | A cookie returned by `getAllCookies`                         |
 

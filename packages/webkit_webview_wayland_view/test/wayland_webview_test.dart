@@ -80,9 +80,13 @@ void main() {
 
     calls.clear();
     controller.launch('https://example.com');
+    controller.loadHtml('<p>hi</p>', baseUrl: 'https://example.com/');
     await pumpEventQueue();
-    expect(methods(), <String>['launch']);
-    expect(argsOf(calls.single)['viewId'], 21);
+    expect(methods(), <String>['launch', 'loadHtml']);
+    expect(argsOf(calls[0])['viewId'], 21);
+    expect(argsOf(calls[1])['viewId'], 21);
+    expect(argsOf(calls[1])['html'], '<p>hi</p>');
+    expect(argsOf(calls[1])['baseUrl'], 'https://example.com/');
   }, skip: skip);
 
   test('a failed host disposes the compositor', () async {

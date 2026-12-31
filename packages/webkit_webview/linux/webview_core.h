@@ -103,6 +103,7 @@ class WebviewCore final {
   void AllocateHeadless();
   void PaintHeadless();
   void Navigate(const std::string& url);
+  void LoadHtml(const std::string& html, const std::string& base_url);
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
   void SetApplicationNameForUserAgent(const std::string& name);
   void GetAllCookies(Reply reply);

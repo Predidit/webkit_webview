@@ -245,6 +245,44 @@ void main() {
     await webview.onClose.timeout(const Duration(seconds: 10));
   });
 
+  testWidgets('loadHtml renders HTML and resolves relative URLs against baseUrl', (
+    WidgetTester tester,
+  ) async {
+    final webview = await WebkitWindow.create(
+      configuration: const WebkitConfiguration(headless: true),
+    );
+    final messages = <String>[];
+    webview.addOnWebMessageReceivedCallback(messages.add);
+
+    webview.loadHtml(
+      '<!doctype html><meta charset="utf-8"><title>inline</title>'
+      '<p id="msg">你好</p>'
+      '<script>window.webkit.messageHandlers.msgToNative.postMessage("html:" + document.getElementById("msg").textContent);</script>',
+    );
+    await waitFor(() => messages.contains('html:你好'), () => 'inline html: $messages');
+    expect(await webview.evaluateJavaScript('document.title'), '"inline"');
+    expect(await webview.evaluateJavaScript('location.href'), '"about:blank"');
+
+    final base = site.url('/').toString();
+    webview.loadHtml(
+      '<!doctype html><meta charset="utf-8"><title>based</title>'
+      '<a id="link" href="/plain.html">plain</a>',
+      baseUrl: base,
+    );
+    await waitFor(
+      () async => await webview.evaluateJavaScript('document.title') == '"based"',
+      () => 'html with baseUrl',
+    );
+    expect(await webview.evaluateJavaScript('location.href'), '"$base"');
+    expect(
+      await webview.evaluateJavaScript("document.getElementById('link').href"),
+      '"${site.url('/plain.html')}"',
+    );
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+  });
+
   testWidgets('clearAll closes every webview', (WidgetTester tester) async {
     final headless = await WebkitWindow.create(
       configuration: const WebkitConfiguration(headless: true),

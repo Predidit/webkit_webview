@@ -395,6 +395,8 @@ void WebviewCore::Send(const char* name, GVariant* args) {
 bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
   if (method == "launch") {
     Navigate(LookupString(args, "url"));
+  } else if (method == "loadHtml") {
+    LoadHtml(LookupString(args, "html"), LookupString(args, "baseUrl"));
   } else if (method == "addScriptToExecuteOnDocumentCreated") {
     AddScriptToExecuteOnDocumentCreated(LookupString(args, "javaScript"));
   } else if (method == "setApplicationNameForUserAgent") {
@@ -431,6 +433,13 @@ void WebviewCore::Close() {
 
 void WebviewCore::Navigate(const std::string& url) {
   PostTask([this, url]() { webkit_web_view_load_uri(WEBKIT_WEB_VIEW(webview_), url.c_str()); });
+}
+
+void WebviewCore::LoadHtml(const std::string& html, const std::string& base_url) {
+  PostTask([this, html, base_url]() {
+    webkit_web_view_load_html(WEBKIT_WEB_VIEW(webview_), html.c_str(),
+                              base_url.empty() ? nullptr : base_url.c_str());
+  });
 }
 
 void WebviewCore::AddScriptToExecuteOnDocumentCreated(const std::string& source) {
