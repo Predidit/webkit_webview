@@ -64,13 +64,14 @@ void main() {
 
   test('create starts a compositor, then a hosted webview on it', () async {
     final controller = await WebkitWaylandController.create(
-      configuration: const WebkitConfiguration(title: 'page'),
+      configuration: const WebkitConfiguration(title: 'page', incognito: true),
       environment: <String, String>{'EXTRA': '1'},
     );
     expect(methods(), <String>['create', 'create']);
     expect(calls[0].arguments, containsPair('shareClipboard', true));
     final hosted = argsOf(calls[1]);
     expect(hosted['title'], 'page');
+    expect(hosted['incognito'], isTrue);
     final environment = hosted['hostEnvironment']! as Map<Object?, Object?>;
     expect(environment['WAYLAND_DISPLAY'], 'wnv-test-3');
     expect(environment['GDK_BACKEND'], 'wayland');
@@ -80,9 +81,40 @@ void main() {
 
     calls.clear();
     controller.launch('https://example.com');
+    controller.loadHtml('<p>hi</p>', baseUrl: 'https://example.com/');
+    await controller.setUserAgent('CustomAgent/1.0');
+    await controller.clearCookies();
+    await controller.clearWebsiteData();
+    controller.setOnNavigationRequestCallback((WebkitNavigationRequest request) async {
+      return !request.url.startsWith('blocked:');
+    });
+    await send(webviewChannel, 'onNavigationRequest', <String, Object?>{
+      'id': 21,
+      'requestId': 7,
+      'url': 'blocked:item',
+      'isUserGesture': true,
+      'isNewWindow': false,
+    });
     await pumpEventQueue();
-    expect(methods(), <String>['launch']);
-    expect(argsOf(calls.single)['viewId'], 21);
+    expect(methods(), <String>[
+      'launch',
+      'loadHtml',
+      'setUserAgent',
+      'clearCookies',
+      'clearWebsiteData',
+      'setNavigationRequestEnabled',
+      'completeNavigationRequest',
+    ]);
+    expect(argsOf(calls[0])['viewId'], 21);
+    expect(argsOf(calls[1])['viewId'], 21);
+    expect(argsOf(calls[1])['html'], '<p>hi</p>');
+    expect(argsOf(calls[1])['baseUrl'], 'https://example.com/');
+    expect(argsOf(calls[2])['viewId'], 21);
+    expect(argsOf(calls[2])['userAgent'], 'CustomAgent/1.0');
+    expect(argsOf(calls[3])['viewId'], 21);
+    expect(argsOf(calls[4])['viewId'], 21);
+    expect(argsOf(calls[5]), <String, Object?>{'viewId': 21, 'enabled': true});
+    expect(argsOf(calls[6]), <String, Object?>{'viewId': 21, 'requestId': 7, 'allow': false});
   }, skip: skip);
 
   test('a failed host disposes the compositor', () async {
@@ -112,6 +144,16 @@ void main() {
     expect(controller.isFullscreen.value, isTrue);
     await toplevel('toplevelFullscreen');
     expect(changes, <bool>[true, false]);
+
+    await send(webviewChannel, 'onUrlChanged', <String, Object?>{
+      'id': 21,
+      'url': 'https://example.com/',
+    });
+    await send(webviewChannel, 'onTitleChanged', <String, Object?>{'id': 21, 'title': 'Example'});
+    await send(webviewChannel, 'onProgressChanged', <String, Object?>{'id': 21, 'progress': 0.75});
+    expect(controller.url.value, 'https://example.com/');
+    expect(controller.title.value, 'Example');
+    expect(controller.progress.value, 0.75);
   }, skip: skip);
 
   test('closing the webview disposes the compositor', () async {

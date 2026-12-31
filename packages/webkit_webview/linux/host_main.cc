@@ -75,8 +75,10 @@ void HandleMethod(GDBusConnection*, const gchar*, const gchar*, const gchar*, co
     g_autoptr(GVariant) args = nullptr;
     g_variant_get(parameters, "(&s@a{sv})", &name, &args);
     if (host->core == nullptr) {
-      // Closing a window that is already gone is not an error.
-      if (g_strcmp0(name, "close") == 0) {
+      // Closing a window that is already gone, or updating or answering navigation decisions for
+      // it, is not an error.
+      if (g_strcmp0(name, "close") == 0 || g_strcmp0(name, "completeNavigationRequest") == 0 ||
+          g_strcmp0(name, "setNavigationRequestEnabled") == 0) {
         ReturnCall(invocation, nullptr, nullptr, nullptr);
       } else {
         ReturnCall(invocation, nullptr, "0", "the webview is closed");

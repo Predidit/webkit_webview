@@ -1,7 +1,7 @@
 import 'user_script.dart';
 
-/// An HTTP proxy. It is applied to every webview of the process, not only to the one it is passed
-/// to (embedded webviews each run in a process of their own).
+/// An HTTP proxy. It is applied to every non-incognito webview of the process; incognito and
+/// embedded webviews each have their own context and proxy.
 class WebkitProxy {
   const WebkitProxy({required this.host, required this.port});
 
@@ -33,6 +33,8 @@ class WebkitConfiguration {
     this.proxy,
     this.autoplayPolicy,
     this.muted,
+    this.userAgent,
+    this.incognito = false,
   });
 
   /// The size of the window, and the size headless pages are laid out at.
@@ -63,6 +65,14 @@ class WebkitConfiguration {
   /// is heard.
   final bool? muted;
 
+  /// Replaces the webview's default user agent before the first page loads.
+  final String? userAgent;
+
+  /// Whether to give this webview its own isolated ephemeral web context whose cookies, cache,
+  /// website data, and proxy are not shared with normal or other incognito webviews and are not
+  /// persisted to disk.
+  final bool incognito;
+
   /// The policy that applies, with its default resolved.
   WebkitAutoplayPolicy? get effectiveAutoplayPolicy =>
       autoplayPolicy ?? (headless ? WebkitAutoplayPolicy.allow : null);
@@ -79,5 +89,7 @@ class WebkitConfiguration {
     'proxy': proxy?.toMap(),
     'autoplayPolicy': effectiveAutoplayPolicy?.name,
     'muted': effectiveMuted,
+    'userAgent': userAgent,
+    'incognito': incognito,
   };
 }

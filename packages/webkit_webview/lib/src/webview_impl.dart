@@ -20,9 +20,19 @@ class WebkitWebviewImpl extends WebkitWebview {
 
   final ValueNotifier<bool> _isNavigating = ValueNotifier<bool>(false);
 
+  final ValueNotifier<String?> _url = ValueNotifier<String?>(null);
+
+  final ValueNotifier<String> _title = ValueNotifier<String>('');
+
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0.0);
+
   WebkitHistoryChangedCallback? _onHistoryChanged;
 
   WebkitUrlRequestCallback? _onUrlRequestCallback;
+
+  WebkitNavigationRequestCallback? _onNavigationRequest;
+
+  bool _navigationRequestEnabled = false;
 
   final Set<WebkitMessageCallback> _onWebMessageReceivedCallbacks = <WebkitMessageCallback>{};
 
@@ -49,11 +59,54 @@ class WebkitWebviewImpl extends WebkitWebview {
   }
 
   void onNavigationCompleted() {
+    _progress.value = 1.0;
     _isNavigating.value = false;
+  }
+
+  void onUrlChanged(String url) {
+    _url.value = url.isEmpty ? null : url;
+  }
+
+  void onTitleChanged(String title) {
+    _title.value = title;
+  }
+
+  void onProgressChanged(double progress) {
+    _progress.value = progress;
   }
 
   void onUrlRequested(String url) {
     _onUrlRequestCallback?.call(url);
+  }
+
+  void onNavigationRequest(int requestId, WebkitNavigationRequest request) {
+    final callback = _onNavigationRequest;
+    if (callback == null) {
+      // Cleared while this request was on its way.
+      _completeNavigationRequest(requestId, allow: true);
+      return;
+    }
+    unawaited(
+      Future<bool>.sync(() => callback(request)).then(
+        (bool allow) => _completeNavigationRequest(requestId, allow: allow),
+        onError: (Object error, StackTrace stack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'webkit_webview',
+              context: ErrorDescription('while deciding navigation to ${request.url}'),
+            ),
+          );
+          _completeNavigationRequest(requestId, allow: false);
+        },
+      ),
+    );
+  }
+
+  void _completeNavigationRequest(int requestId, {required bool allow}) {
+    if (_closed) return;
+    _send('completeNavigationRequest', <String, Object?>{'requestId': requestId, 'allow': allow});
   }
 
   void onWebMessageReceived(String message) {
@@ -76,6 +129,15 @@ class WebkitWebviewImpl extends WebkitWebview {
   @override
   ValueListenable<bool> get isNavigating => _isNavigating;
 
+  @override
+  ValueListenable<String?> get url => _url;
+
+  @override
+  ValueListenable<String> get title => _title;
+
+  @override
+  ValueListenable<double> get progress => _progress;
+
   Map<String, Object?> _args([Map<String, Object?>? args]) => <String, Object?>{
     'viewId': viewId,
     ...?args,
@@ -96,16 +158,20 @@ class WebkitWebviewImpl extends WebkitWebview {
   void launch(String url) => _send('launch', <String, Object?>{'url': url});
 
   @override
+  void loadHtml(String html, {String? baseUrl}) =>
+      _send('loadHtml', <String, Object?>{'html': html, 'baseUrl': baseUrl});
+
+  @override
   void addScriptToExecuteOnDocumentCreated(String javaScript) {
     assert(javaScript.trim().isNotEmpty);
     _send('addScriptToExecuteOnDocumentCreated', <String, Object?>{'javaScript': javaScript});
   }
 
   @override
-  Future<void> setApplicationNameForUserAgent(String applicationName) {
+  Future<void> setUserAgent(String? userAgent) {
     return _channel.invokeMethod<void>(
-      'setApplicationNameForUserAgent',
-      _args(<String, Object?>{'applicationName': applicationName}),
+      'setUserAgent',
+      _args(<String, Object?>{'userAgent': userAgent}),
     );
   }
 
@@ -129,6 +195,15 @@ class WebkitWebviewImpl extends WebkitWebview {
   @override
   void setOnUrlRequestCallback(WebkitUrlRequestCallback? callback) {
     _onUrlRequestCallback = callback;
+  }
+
+  @override
+  void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback) {
+    _onNavigationRequest = callback;
+    final enabled = callback != null;
+    if (_closed || _navigationRequestEnabled == enabled) return;
+    _navigationRequestEnabled = enabled;
+    _send('setNavigationRequestEnabled', <String, Object?>{'enabled': enabled});
   }
 
   @override
@@ -168,4 +243,10 @@ class WebkitWebviewImpl extends WebkitWebview {
             .toList() ??
         <WebkitCookie>[];
   }
+
+  @override
+  Future<void> clearCookies() => _channel.invokeMethod<void>('clearCookies', _args());
+
+  @override
+  Future<void> clearWebsiteData() => _channel.invokeMethod<void>('clearWebsiteData', _args());
 }

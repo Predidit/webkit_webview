@@ -57,7 +57,11 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((HttpRequest request) {
       request.response.headers.contentType = ContentType.html;
-      request.response.write(kPage);
+      if (request.uri.path == '/next') {
+        request.response.write('<!doctype html><title>next</title><p>next</p>');
+      } else {
+        request.response.write(kPage);
+      }
       request.response.close();
     });
     page = Uri.parse('http://127.0.0.1:${server.port}/');
@@ -78,8 +82,12 @@ void main() {
     }
   }
 
-  Future<WebkitEmbeddedWebview> show(WidgetTester tester, GlobalKey key) async {
-    final webview = await WebkitWindow.createEmbedded();
+  Future<WebkitEmbeddedWebview> show(
+    WidgetTester tester,
+    GlobalKey key, {
+    WebkitConfiguration configuration = const WebkitConfiguration(),
+  }) async {
+    final webview = await WebkitWindow.createEmbedded(configuration: configuration);
     await tester.pumpWidget(
       MaterialApp(
         home: Align(
@@ -169,6 +177,125 @@ void main() {
     webview.close();
     await webview.onClose.timeout(const Duration(seconds: 10));
     final controller = webview as WebkitWaylandController;
+    await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
+  });
+
+  testWidgets('an embedded webview loads HTML over the host channel', (WidgetTester tester) async {
+    final key = GlobalKey();
+    final webview = await show(
+      tester,
+      key,
+      configuration: const WebkitConfiguration(userAgent: 'EmbeddedAgent/1.0'),
+    );
+    final messages = <String>[];
+    webview.addOnWebMessageReceivedCallback(messages.add);
+    webview.loadHtml(
+      kPage.replaceFirst('<title>embedded</title>', '<title>inline</title>'),
+      baseUrl: page.toString(),
+    );
+    await waitFor(
+      tester,
+      () => messages.contains('ready'),
+      () => 'inline embedded page: $messages',
+    );
+    expect(await webview.evaluateJavaScript('document.title'), '"inline"');
+    expect(await webview.evaluateJavaScript('location.href'), '"$page"');
+    await waitFor(
+      tester,
+      () =>
+          webview.url.value == page.toString() &&
+          webview.title.value == 'inline' &&
+          webview.progress.value == 1.0,
+      () =>
+          'embedded state: url=${webview.url.value} title=${webview.title.value} progress=${webview.progress.value}',
+    );
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/1.0"');
+
+    await webview.setUserAgent('EmbeddedAgent/2.0');
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), '"EmbeddedAgent/2.0"');
+    await webview.setUserAgent(null);
+    expect(await webview.evaluateJavaScript('navigator.userAgent'), isNot('"EmbeddedAgent/2.0"'));
+
+    // Async navigation interception over the host D-Bus connection.
+    final next = page.resolve('/next').toString();
+    final blocked = <String>[];
+    webview.setOnNavigationRequestCallback((WebkitNavigationRequest request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      if (request.url == next) {
+        blocked.add(request.url);
+        return false;
+      }
+      return true;
+    });
+    await webview.evaluateJavaScript("location.href = '$next'");
+    await waitFor(tester, () => blocked.contains(next), () => 'blocked: $blocked');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(await webview.evaluateJavaScript('document.title'), '"inline"');
+    webview.setOnNavigationRequestCallback(null);
+    await webview.evaluateJavaScript("location.href = '$next'");
+    await waitFor(
+      tester,
+      () async => await webview.evaluateJavaScript('document.title') == '"next"',
+      () => 'unblocked navigation to $next',
+    );
+
+    webview.close();
+    await webview.onClose.timeout(const Duration(seconds: 10));
+    final controller = webview as WebkitWaylandController;
+    await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
+  });
+
+  testWidgets('an incognito embedded webview does not share storage', (WidgetTester tester) async {
+    final key = 'incognito_${DateTime.now().microsecondsSinceEpoch}';
+    final secretKey = '${key}_secret';
+    final normal = await show(tester, GlobalKey());
+    final normalMessages = <String>[];
+    normal.addOnWebMessageReceivedCallback(normalMessages.add);
+    normal.launch(page.toString());
+    await waitFor(tester, () => normalMessages.contains('ready'), () => 'normal embedded page');
+    await normal.evaluateJavaScript("localStorage.setItem('$key', 'normal')");
+    normal.close();
+    await normal.onClose.timeout(const Duration(seconds: 10));
+
+    final incognito = await show(
+      tester,
+      GlobalKey(),
+      configuration: const WebkitConfiguration(incognito: true),
+    );
+    final incognitoMessages = <String>[];
+    incognito.addOnWebMessageReceivedCallback(incognitoMessages.add);
+    incognito.launch(page.toString());
+    await waitFor(
+      tester,
+      () => incognitoMessages.contains('ready'),
+      () => 'incognito embedded page',
+    );
+    expect(await incognito.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+    await incognito.evaluateJavaScript("localStorage.setItem('$secretKey', 'secret')");
+    incognito.close();
+    await incognito.onClose.timeout(const Duration(seconds: 10));
+
+    // Control group: confirm normal storage actually persisted across host processes, while the
+    // incognito write did not.
+    final normal2 = await show(tester, GlobalKey());
+    final normal2Messages = <String>[];
+    normal2.addOnWebMessageReceivedCallback(normal2Messages.add);
+    normal2.launch(page.toString());
+    await waitFor(tester, () => normal2Messages.contains('ready'), () => 'second normal page');
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$secretKey')"), 'null');
+
+    // Non-destructive clearing works inside the embedded host process without closing it.
+    await normal2.evaluateJavaScript("document.cookie = 'host=1; path=/'");
+    await normal2.clearCookies();
+    expect(await normal2.getAllCookies(), isEmpty);
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), '"normal"');
+    await normal2.clearWebsiteData();
+    expect(await normal2.evaluateJavaScript("localStorage.getItem('$key')"), 'null');
+
+    normal2.close();
+    await normal2.onClose.timeout(const Duration(seconds: 10));
+    final controller = normal2 as WebkitWaylandController;
     await waitFor(tester, () => controller.viewController.isDisposed, () => 'the view to go');
   });
 

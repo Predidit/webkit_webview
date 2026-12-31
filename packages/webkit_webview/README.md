@@ -52,10 +52,11 @@ Pages send messages with `window.webkit.messageHandlers.msgToNative.postMessage(
 
 | API                                   | What it does                                                 |
 | ------------------------------------- | ------------------------------------------------------------ |
-| `WebkitWindow.create`                 | Creates a webview in a window, or headless. `WebkitConfiguration`: window size and title, `userScripts`, `headless`, `proxy`, `autoplayPolicy`, `muted` |
+| `WebkitWindow.create`                 | Creates a webview in a window, or headless. `WebkitConfiguration`: window size and title, `userScripts`, `headless`, `proxy`, `autoplayPolicy`, `muted`, `userAgent`, `incognito` |
 | `WebkitWindow.createEmbedded`         | Creates a webview shown by the `WebkitView` widget (needs an embedding package) |
 | `WebkitWindow.clearAll`               | Closes every webview, then clears cookies and website data   |
-| `WebkitWebview`                       | `launch`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `evaluateJavaScript`, `getAllCookies`, `setApplicationNameForUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, page messages and web process termination |
+| `WebkitWindow.clearCookies` / `clearWebsiteData` | Clears cookies or all website data of the default context without closing webviews |
+| `WebkitWebview`                       | `launch`, `loadHtml`, `back`, `forward`, `reload`, `stop`, `close`, `onClose`, `isNavigating`, `url`, `title`, `progress`, `evaluateJavaScript`, `getAllCookies`, `clearCookies`, `clearWebsiteData`, `setUserAgent`, `addScriptToExecuteOnDocumentCreated`, and callbacks for history changes, URL requests, async navigation interception, page messages and web process termination |
 | `WebkitUserScript`                    | A script injected at document start or end, in every frame or the main one |
 | `WebkitCookie`                        | A cookie returned by `getAllCookies`                         |
 
@@ -63,6 +64,8 @@ Pages send messages with `window.webkit.messageHandlers.msgToNative.postMessage(
 
 The methods and their behaviour are those of desktop_webview_window's Linux implementation; only
 the type names differ:
+
+`setApplicationNameForUserAgent` is gone: `setUserAgent` replaces the whole user agent instead.
 
 | desktop_webview_window          | webkit_webview                    |
 | ------------------------------- | --------------------------------- |
@@ -136,10 +139,12 @@ WebkitView(webview: webview);
 
 ## Things to know
 
-- Webviews of the application's process share one WebKit context: cookies, cache and storage, the
-  proxy (`WebkitConfiguration.proxy` applies to all of them) and `clearAll`. Cookies are kept in
-  memory and are lost when the application exits. Other website data is stored in WebKit's default
-  directories, named after the program name.
+- Non-incognito webviews of the application's process share one WebKit context: cookies, cache and
+  storage, the proxy (`WebkitConfiguration.proxy` applies to all of them) and `clearAll`. Cookies
+  are kept in memory and are lost when the application exits. Other website data is stored in
+  WebKit's default directories, named after the program name.
+- Each `incognito: true` webview uses its own ephemeral WebKit context: cookies, cache, storage,
+  and proxy stay in memory and are isolated from both normal and other incognito webviews.
 - Embedded webviews each run in a `webkit_webview_host` process of their own (bundled into your
   application's `lib` directory), so their cookies and proxy are their own. They use the same
   program name, and so the same storage directories, as the application.

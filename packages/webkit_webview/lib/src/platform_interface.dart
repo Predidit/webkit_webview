@@ -42,6 +42,13 @@ abstract class WebkitWebviewPlatform extends PlatformInterface {
 
   /// Closes every webview, then clears all cookies and website data.
   Future<void> clearAll();
+
+  /// Clears cookies from the application process's default web context without closing webviews.
+  Future<void> clearCookies();
+
+  /// Clears all cookies and website data from the application process's default web context
+  /// without closing webviews.
+  Future<void> clearWebsiteData();
 }
 
 /// The default [WebkitWebviewPlatform], backed by the `webkit_webview` method channel.
@@ -98,6 +105,12 @@ class MethodChannelWebkitWebview extends WebkitWebviewPlatform {
   @override
   Future<void> clearAll() => channel.invokeMethod<void>('clearAll');
 
+  @override
+  Future<void> clearCookies() => channel.invokeMethod<void>('clearCookies');
+
+  @override
+  Future<void> clearWebsiteData() => channel.invokeMethod<void>('clearWebsiteData');
+
   void _handleEvent(MethodCall call) {
     final args = call.arguments as Map<Object?, Object?>;
     final webview = _webviews[args['id']! as int];
@@ -113,8 +126,23 @@ class MethodChannelWebkitWebview extends WebkitWebviewPlatform {
         webview.onNavigationStarted();
       case 'onNavigationCompleted':
         webview.onNavigationCompleted();
+      case 'onUrlChanged':
+        webview.onUrlChanged(args['url']! as String);
+      case 'onTitleChanged':
+        webview.onTitleChanged(args['title']! as String);
+      case 'onProgressChanged':
+        webview.onProgressChanged((args['progress']! as num).toDouble());
       case 'onUrlRequested':
         webview.onUrlRequested(args['url']! as String);
+      case 'onNavigationRequest':
+        webview.onNavigationRequest(
+          args['requestId']! as int,
+          WebkitNavigationRequest(
+            url: args['url']! as String,
+            isUserGesture: args['isUserGesture'] as bool? ?? false,
+            isNewWindow: args['isNewWindow'] as bool? ?? false,
+          ),
+        );
       case 'onJavascriptWebMessageReceived':
         webview.onWebMessageReceived(args['message']! as String);
       case 'onWebProcessTerminated':

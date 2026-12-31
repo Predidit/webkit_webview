@@ -6,6 +6,7 @@
 #include <webkit2/webkit2.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,6 +57,8 @@ struct WebviewOptions {
   std::string proxy_url;  // empty: the system's proxy settings
   int autoplay = -1;      // a WebKitAutoplayPolicy, or -1 for WebKit's default
   bool muted = false;
+  std::string user_agent;  // empty: WebKit's default user agent
+  bool incognito = false;
 
   // Reads WebkitConfiguration.toMap() as sent by Dart.
   static WebviewOptions FromVariant(GVariant* dict);
@@ -91,6 +94,9 @@ class WebviewCore final {
   static GtkWidget* OnCreate(WebKitWebView* web_view, WebKitNavigationAction* action,
                              gpointer user_data);
   static void OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event, gpointer user_data);
+  static void OnNotifyUri(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
+  static void OnNotifyTitle(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
+  static void OnNotifyProgress(WebKitWebView* web_view, GParamSpec* pspec, gpointer user_data);
   static void OnWebProcessTerminated(WebKitWebView* web_view,
                                      WebKitWebProcessTerminationReason reason,
                                      gpointer user_data);
@@ -103,9 +109,13 @@ class WebviewCore final {
   void AllocateHeadless();
   void PaintHeadless();
   void Navigate(const std::string& url);
+  void LoadHtml(const std::string& html, const std::string& base_url);
   void AddScriptToExecuteOnDocumentCreated(const std::string& source);
-  void SetApplicationNameForUserAgent(const std::string& name);
+  void SetUserAgent(const std::string& user_agent);
+  void SetNavigationRequestEnabled(bool enabled);
+  void CompleteNavigationRequest(int64_t request_id, bool allow);
   void GetAllCookies(Reply reply);
+  void ClearData(WebKitWebsiteDataTypes types, Reply reply);
   void EvaluateJavaScript(const std::string& source, Reply reply);
   void Send(const char* name, GVariant* args);
 
@@ -117,7 +127,6 @@ class WebviewCore final {
   int height_;
   EventSink sink_;
   std::function<void()> on_destroyed_;
-  std::string default_user_agent_;
 
   GtkWidget* window_ = nullptr;
   GtkWidget* webview_ = nullptr;                          // strong reference
@@ -126,6 +135,13 @@ class WebviewCore final {
 
   guint headless_frame_ = 0;
   cairo_surface_t* headless_target_ = nullptr;
+
+  // Whether Dart decides navigations. The decisions it has not answered yet, by request id.
+  bool navigation_requests_enabled_ = false;
+  int64_t next_navigation_request_id_ = 1;
+  std::map<int64_t, WebKitPolicyDecision*> pending_navigations_;  // strong references
+  // The url OnCreate() is opening in this view, until WebKit asks about that navigation.
+  std::string new_window_url_;
 
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
@@ -136,6 +152,10 @@ void PrepareProcess();
 
 // Clears all website data of the default web context.
 void ClearWebsiteData();
+
+// Clears the specified website data types of the default web context and invokes |reply| on
+// completion.
+void ClearDefaultWebsiteData(WebKitWebsiteDataTypes types, Reply reply);
 
 }  // namespace wkwv
 

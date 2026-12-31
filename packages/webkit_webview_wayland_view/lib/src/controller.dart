@@ -97,15 +97,26 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
   ValueListenable<bool> get isNavigating => _webview.isNavigating;
 
   @override
+  ValueListenable<String?> get url => _webview.url;
+
+  @override
+  ValueListenable<String> get title => _webview.title;
+
+  @override
+  ValueListenable<double> get progress => _webview.progress;
+
+  @override
   void launch(String url) => _webview.launch(url);
+
+  @override
+  void loadHtml(String html, {String? baseUrl}) => _webview.loadHtml(html, baseUrl: baseUrl);
 
   @override
   void addScriptToExecuteOnDocumentCreated(String javaScript) =>
       _webview.addScriptToExecuteOnDocumentCreated(javaScript);
 
   @override
-  Future<void> setApplicationNameForUserAgent(String applicationName) =>
-      _webview.setApplicationNameForUserAgent(applicationName);
+  Future<void> setUserAgent(String? userAgent) => _webview.setUserAgent(userAgent);
 
   @override
   Future<void> back() => _webview.back();
@@ -128,6 +139,10 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
       _webview.setOnUrlRequestCallback(callback);
 
   @override
+  void setOnNavigationRequestCallback(WebkitNavigationRequestCallback? callback) =>
+      _webview.setOnNavigationRequestCallback(callback);
+
+  @override
   void addOnWebMessageReceivedCallback(WebkitMessageCallback callback) =>
       _webview.addOnWebMessageReceivedCallback(callback);
 
@@ -147,4 +162,10 @@ class WebkitWaylandController implements WebkitEmbeddedWebview {
 
   @override
   Future<List<WebkitCookie>> getAllCookies() => _webview.getAllCookies();
+
+  @override
+  Future<void> clearCookies() => _webview.clearCookies();
+
+  @override
+  Future<void> clearWebsiteData() => _webview.clearWebsiteData();
 }

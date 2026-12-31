@@ -210,6 +210,8 @@ WebviewOptions WebviewOptions::FromVariant(GVariant* dict) {
     options.autoplay = WEBKIT_AUTOPLAY_DENY;
   }
   options.muted = LookupBool(dict, "muted", false);
+  options.user_agent = LookupString(dict, "userAgent");
+  options.incognito = LookupBool(dict, "incognito", false);
   return options;
 }
 
@@ -247,8 +249,12 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
                    G_CALLBACK(OnScriptMessage), this);
   webkit_user_content_manager_register_script_message_handler(content_manager_, "msgToNative");
 
-  // The proxy belongs to the shared web context, so it applies to every web view of the process.
-  WebKitWebContext* context = webkit_web_context_get_default();
+  // Non-incognito webviews share the process's default web context (and its proxy); incognito
+  // webviews get an ephemeral context whose cookies, cache, and storage stay in memory only.
+  g_autoptr(WebKitWebContext) ephemeral_context =
+      options.incognito ? webkit_web_context_new_ephemeral() : nullptr;
+  WebKitWebContext* context =
+      ephemeral_context != nullptr ? ephemeral_context : webkit_web_context_get_default();
   WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
   if (!options.proxy_url.empty()) {
     WebKitNetworkProxySettings* proxy =
@@ -274,6 +280,9 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
   g_signal_connect(webview_, "web-process-terminated", G_CALLBACK(OnWebProcessTerminated), this);
   g_signal_connect(webview_, "create", G_CALLBACK(OnCreate), this);
   g_signal_connect(webview_, "load-changed", G_CALLBACK(OnLoadChanged), this);
+  g_signal_connect(webview_, "notify::uri", G_CALLBACK(OnNotifyUri), this);
+  g_signal_connect(webview_, "notify::title", G_CALLBACK(OnNotifyTitle), this);
+  g_signal_connect(webview_, "notify::estimated-load-progress", G_CALLBACK(OnNotifyProgress), this);
   g_signal_connect(webview_, "decide-policy", G_CALLBACK(OnDecidePolicy), this);
 
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
@@ -282,7 +291,9 @@ WebviewCore::WebviewCore(const WebviewOptions& options, EventSink sink,
     // Otherwise play() from a script still needs a user gesture.
     webkit_settings_set_media_playback_requires_user_gesture(settings, FALSE);
   }
-  default_user_agent_ = NonNull(webkit_settings_get_user_agent(settings));
+  if (!options.user_agent.empty()) {
+    webkit_settings_set_user_agent(settings, options.user_agent.c_str());
+  }
   if (options.muted) webkit_web_view_set_is_muted(WEBKIT_WEB_VIEW(webview_), TRUE);
   gtk_container_add(GTK_CONTAINER(window_), webview_);
 
@@ -304,6 +315,11 @@ WebviewCore::~WebviewCore() {
   g_signal_handlers_disconnect_by_data(content_manager_, this);
   g_signal_handlers_disconnect_by_data(webview_, this);
   g_signal_handlers_disconnect_by_data(window_, this);
+  // Dropping the last reference to an undecided navigation would allow it.
+  for (const auto& item : pending_navigations_) {
+    webkit_policy_decision_ignore(item.second);
+    g_object_unref(item.second);
+  }
   if (!window_destroyed_) gtk_widget_destroy(window_);
   g_object_unref(webview_);
   g_object_unref(content_manager_);
@@ -395,10 +411,16 @@ void WebviewCore::Send(const char* name, GVariant* args) {
 bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
   if (method == "launch") {
     Navigate(LookupString(args, "url"));
+  } else if (method == "loadHtml") {
+    LoadHtml(LookupString(args, "html"), LookupString(args, "baseUrl"));
   } else if (method == "addScriptToExecuteOnDocumentCreated") {
     AddScriptToExecuteOnDocumentCreated(LookupString(args, "javaScript"));
-  } else if (method == "setApplicationNameForUserAgent") {
-    SetApplicationNameForUserAgent(LookupString(args, "applicationName"));
+  } else if (method == "setUserAgent") {
+    SetUserAgent(LookupString(args, "userAgent"));
+  } else if (method == "setNavigationRequestEnabled") {
+    SetNavigationRequestEnabled(LookupBool(args, "enabled", false));
+  } else if (method == "completeNavigationRequest") {
+    CompleteNavigationRequest(LookupInt(args, "requestId", -1), LookupBool(args, "allow", false));
   } else if (method == "back") {
     PostTask([this]() { webkit_web_view_go_back(WEBKIT_WEB_VIEW(webview_)); });
   } else if (method == "forward") {
@@ -411,6 +433,12 @@ bool WebviewCore::Call(const std::string& method, GVariant* args, Reply reply) {
     Close();
   } else if (method == "getAllCookies") {
     GetAllCookies(std::move(reply));
+    return true;
+  } else if (method == "clearCookies") {
+    ClearData(WEBKIT_WEBSITE_DATA_COOKIES, std::move(reply));
+    return true;
+  } else if (method == "clearWebsiteData") {
+    ClearData(WEBKIT_WEBSITE_DATA_ALL, std::move(reply));
     return true;
   } else if (method == "evaluateJavaScript") {
     EvaluateJavaScript(LookupString(args, "javaScriptString"), std::move(reply));
@@ -433,6 +461,13 @@ void WebviewCore::Navigate(const std::string& url) {
   PostTask([this, url]() { webkit_web_view_load_uri(WEBKIT_WEB_VIEW(webview_), url.c_str()); });
 }
 
+void WebviewCore::LoadHtml(const std::string& html, const std::string& base_url) {
+  PostTask([this, html, base_url]() {
+    webkit_web_view_load_html(WEBKIT_WEB_VIEW(webview_), html.c_str(),
+                              base_url.empty() ? nullptr : base_url.c_str());
+  });
+}
+
 void WebviewCore::AddScriptToExecuteOnDocumentCreated(const std::string& source) {
   PostTask([this, source]() {
     WebKitUserScript* script = webkit_user_script_new(
@@ -443,9 +478,29 @@ void WebviewCore::AddScriptToExecuteOnDocumentCreated(const std::string& source)
   });
 }
 
-void WebviewCore::SetApplicationNameForUserAgent(const std::string& name) {
+void WebviewCore::SetUserAgent(const std::string& user_agent) {
   WebKitSettings* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
-  webkit_settings_set_user_agent(settings, (default_user_agent_ + name).c_str());
+  webkit_settings_set_user_agent(settings, user_agent.empty() ? nullptr : user_agent.c_str());
+}
+
+void WebviewCore::SetNavigationRequestEnabled(bool enabled) {
+  PostTask([this, enabled]() { navigation_requests_enabled_ = enabled; });
+}
+
+void WebviewCore::CompleteNavigationRequest(int64_t request_id, bool allow) {
+  // Queued like the navigation methods, so that it keeps its order with them.
+  PostTask([this, request_id, allow]() {
+    auto it = pending_navigations_.find(request_id);
+    if (it == pending_navigations_.end()) return;
+    g_autoptr(WebKitPolicyDecision) decision = it->second;
+    pending_navigations_.erase(it);
+    // WebKit disregards the answer if another navigation or stop() came first.
+    if (allow) {
+      webkit_policy_decision_use(decision);
+    } else {
+      webkit_policy_decision_ignore(decision);
+    }
+  });
 }
 
 void WebviewCore::GetAllCookies(Reply reply) {
@@ -510,7 +565,10 @@ GtkWidget* WebviewCore::OnCreate(WebKitWebView*, WebKitNavigationAction* action,
   const gchar* uri = request != nullptr ? webkit_uri_request_get_uri(request) : nullptr;
   if (uri != nullptr && *uri != '\0' && g_strcmp0(uri, "about:blank") != 0) {
     // Deferred, so the load does not start while WebKit is still emitting this signal.
-    self->Navigate(uri);
+    self->PostTask([self, url = std::string(uri)]() {
+      self->new_window_url_ = url;
+      webkit_web_view_load_uri(WEBKIT_WEB_VIEW(self->webview_), url.c_str());
+    });
   }
   return nullptr;
 }
@@ -530,6 +588,33 @@ void WebviewCore::OnLoadChanged(WebKitWebView* web_view, WebKitLoadEvent event,
   } else if (event == WEBKIT_LOAD_FINISHED) {
     self->Send("onNavigationCompleted", EmptyDict());
   }
+}
+
+void WebviewCore::OnNotifyUri(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  // Empty again when the first navigation was cancelled.
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "url",
+                        g_variant_new_string(NonNull(webkit_web_view_get_uri(web_view))));
+  static_cast<WebviewCore*>(user_data)->Send("onUrlChanged", g_variant_builder_end(&args));
+}
+
+void WebviewCore::OnNotifyTitle(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "title",
+                        g_variant_new_string(NonNull(webkit_web_view_get_title(web_view))));
+  static_cast<WebviewCore*>(user_data)->Send("onTitleChanged", g_variant_builder_end(&args));
+}
+
+void WebviewCore::OnNotifyProgress(WebKitWebView* web_view, GParamSpec*, gpointer user_data) {
+  auto* self = static_cast<WebviewCore*>(user_data);
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(
+      &args, "{sv}", "progress",
+      g_variant_new_double(webkit_web_view_get_estimated_load_progress(web_view)));
+  self->Send("onProgressChanged", g_variant_builder_end(&args));
 }
 
 // The web process is separate: when it dies the page is gone and no load or script message event
@@ -552,21 +637,37 @@ void WebviewCore::OnWebProcessTerminated(WebKitWebView* web_view,
   self->Send("onWebProcessTerminated", g_variant_builder_end(&args));
 }
 
-// Reports navigations. The decision itself is left to WebKit.
+// Reports navigations, and leaves the decision to Dart if it asked for that. New windows are not
+// decided here: OnCreate() turns them into navigations of this view, or drops them.
 gboolean WebviewCore::OnDecidePolicy(WebKitWebView*, WebKitPolicyDecision* decision,
                                      WebKitPolicyDecisionType type, gpointer user_data) {
   auto* self = static_cast<WebviewCore*>(user_data);
-  if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
-    WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(
-        WEBKIT_NAVIGATION_POLICY_DECISION(decision));
-    WebKitURIRequest* request = webkit_navigation_action_get_request(action);
-    GVariantBuilder args;
-    g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&args, "{sv}", "url",
-                          g_variant_new_string(NonNull(webkit_uri_request_get_uri(request))));
-    self->Send("onUrlRequested", g_variant_builder_end(&args));
-  }
-  return FALSE;
+  if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) return FALSE;
+  WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(
+      WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+  WebKitURIRequest* request = webkit_navigation_action_get_request(action);
+  const char* url = NonNull(webkit_uri_request_get_uri(request));
+  GVariantBuilder requested;
+  g_variant_builder_init(&requested, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&requested, "{sv}", "url", g_variant_new_string(url));
+  self->Send("onUrlRequested", g_variant_builder_end(&requested));
+
+  const bool is_new_window = !self->new_window_url_.empty() && self->new_window_url_ == url;
+  if (is_new_window) self->new_window_url_.clear();
+  if (!self->navigation_requests_enabled_) return FALSE;
+
+  const int64_t request_id = self->next_navigation_request_id_++;
+  self->pending_navigations_[request_id] = WEBKIT_POLICY_DECISION(g_object_ref(decision));
+  // OnCreate() only opens windows the user asked for; the load it starts has lost that flag.
+  const bool is_user_gesture = is_new_window || webkit_navigation_action_is_user_gesture(action);
+  GVariantBuilder args;
+  g_variant_builder_init(&args, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&args, "{sv}", "requestId", g_variant_new_int64(request_id));
+  g_variant_builder_add(&args, "{sv}", "url", g_variant_new_string(url));
+  g_variant_builder_add(&args, "{sv}", "isUserGesture", g_variant_new_boolean(is_user_gesture));
+  g_variant_builder_add(&args, "{sv}", "isNewWindow", g_variant_new_boolean(is_new_window));
+  self->Send("onNavigationRequest", g_variant_builder_end(&args));
+  return TRUE;
 }
 
 void PrepareProcess() {
@@ -576,23 +677,46 @@ void PrepareProcess() {
   g_setenv("WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS", "1", FALSE);
 }
 
-void ClearWebsiteData() {
+struct ClearDataContext {
+  Reply reply;
+  GObject* keep_alive = nullptr;  // optional temporary web view released on completion
+};
+
+void OnClearDataFinished(GObject* source, GAsyncResult* result, gpointer user_data) {
+  std::unique_ptr<ClearDataContext> context(static_cast<ClearDataContext*>(user_data));
+  g_autoptr(GError) error = nullptr;
+  const gboolean ok = webkit_website_data_manager_clear_finish(
+      WEBKIT_WEBSITE_DATA_MANAGER(source), result, &error);
+  if (context->keep_alive != nullptr) g_object_unref(context->keep_alive);
+  if (!ok) {
+    const char* message = error != nullptr ? error->message : "unknown error";
+    if (context->reply) {
+      context->reply(nullptr, "clear_failed", message);
+    } else {
+      g_warning("[webkit_webview] failed to clear website data: %s", message);
+    }
+    return;
+  }
+  if (context->reply) context->reply(nullptr, nullptr, nullptr);
+}
+
+void WebviewCore::ClearData(WebKitWebsiteDataTypes types, Reply reply) {
+  WebKitWebContext* context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview_));
+  WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
+  webkit_website_data_manager_clear(data_manager, types, 0, nullptr, OnClearDataFinished,
+                                    new ClearDataContext{std::move(reply), nullptr});
+}
+
+void ClearDefaultWebsiteData(WebKitWebsiteDataTypes types, Reply reply) {
   // Clearing the data manager before any web view exists crashes WebKit, so create one first and
   // release it once the clear has finished.
   GtkWidget* web_view = GTK_WIDGET(g_object_ref_sink(webkit_web_view_new()));
   WebKitWebContext* context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(web_view));
-  webkit_website_data_manager_clear(
-      webkit_web_context_get_website_data_manager(context), WEBKIT_WEBSITE_DATA_ALL, 0, nullptr,
-      [](GObject* source, GAsyncResult* result, gpointer user_data) {
-        g_autoptr(GError) error = nullptr;
-        if (!webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(source), result,
-                                                      &error)) {
-          g_warning("[webkit_webview] failed to clear website data: %s",
-                    error != nullptr ? error->message : "unknown error");
-        }
-        g_object_unref(user_data);
-      },
-      web_view);
+  WebKitWebsiteDataManager* data_manager = webkit_web_context_get_website_data_manager(context);
+  webkit_website_data_manager_clear(data_manager, types, 0, nullptr, OnClearDataFinished,
+                                    new ClearDataContext{std::move(reply), G_OBJECT(web_view)});
 }
+
+void ClearWebsiteData() { ClearDefaultWebsiteData(WEBKIT_WEBSITE_DATA_ALL, Reply{}); }
 
 }  // namespace wkwv

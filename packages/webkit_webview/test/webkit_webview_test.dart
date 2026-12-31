@@ -73,6 +73,8 @@ void main() {
           WebkitUserScript(source: 'b()', forAllFrames: false),
         ],
         proxy: WebkitProxy(host: '127.0.0.1', port: 7890),
+        userAgent: 'CustomAgent/1.0',
+        incognito: true,
       ),
     );
     final create = calls.single;
@@ -89,6 +91,8 @@ void main() {
       'proxy': <String, Object?>{'host': '127.0.0.1', 'port': 7890},
       'autoplayPolicy': null,
       'muted': false,
+      'userAgent': 'CustomAgent/1.0',
+      'incognito': true,
     });
   });
 
@@ -119,34 +123,49 @@ void main() {
     answer = (MethodCall call) => call.method == 'evaluateJavaScript' ? '"ok"' : null;
 
     webview.launch('https://example.com');
+    webview.loadHtml('<p>hi</p>');
+    webview.loadHtml('<a href="/next">next</a>', baseUrl: 'https://example.com/');
     webview.addScriptToExecuteOnDocumentCreated('x()');
-    await webview.setApplicationNameForUserAgent(' Test/1');
+    await webview.setUserAgent('CustomAgent/2.0');
+    await webview.setUserAgent(null);
     await webview.back();
     await webview.forward();
     await webview.reload();
     await webview.stop();
     expect(await webview.evaluateJavaScript('1 + 1'), '"ok"');
+    await webview.clearCookies();
+    await webview.clearWebsiteData();
     webview.close();
     await pumpEventQueue();
 
     expect(calls.map((MethodCall c) => c.method), <String>[
       'launch',
+      'loadHtml',
+      'loadHtml',
       'addScriptToExecuteOnDocumentCreated',
-      'setApplicationNameForUserAgent',
+      'setUserAgent',
+      'setUserAgent',
       'back',
       'forward',
       'reload',
       'stop',
       'evaluateJavaScript',
+      'clearCookies',
+      'clearWebsiteData',
       'close',
     ]);
     for (final call in calls) {
       expect(argsOf(call)['viewId'], id);
     }
     expect(argsOf(calls[0])['url'], 'https://example.com');
-    expect(argsOf(calls[1])['javaScript'], 'x()');
-    expect(argsOf(calls[2])['applicationName'], ' Test/1');
-    expect(argsOf(calls[7])['javaScriptString'], '1 + 1');
+    expect(argsOf(calls[1])['html'], '<p>hi</p>');
+    expect(argsOf(calls[1])['baseUrl'], isNull);
+    expect(argsOf(calls[2])['html'], '<a href="/next">next</a>');
+    expect(argsOf(calls[2])['baseUrl'], 'https://example.com/');
+    expect(argsOf(calls[3])['javaScript'], 'x()');
+    expect(argsOf(calls[4])['userAgent'], 'CustomAgent/2.0');
+    expect(argsOf(calls[5])['userAgent'], isNull);
+    expect(argsOf(calls[10])['javaScriptString'], '1 + 1');
   });
 
   test('cookies are parsed', () async {
@@ -205,6 +224,22 @@ void main() {
     await sendEvent('onNavigationStarted', <String, Object?>{'id': firstId});
     expect(first.isNavigating.value, isTrue);
     expect(second.isNavigating.value, isFalse);
+    expect(first.url.value, isNull);
+    expect(first.title.value, '');
+    expect(first.progress.value, 0.0);
+    await sendEvent('onUrlChanged', <String, Object?>{'id': firstId, 'url': 'https://a.test/'});
+    await sendEvent('onTitleChanged', <String, Object?>{'id': firstId, 'title': 'Page A'});
+    await sendEvent('onProgressChanged', <String, Object?>{'id': firstId, 'progress': 0.5});
+    expect(first.url.value, 'https://a.test/');
+    expect(first.title.value, 'Page A');
+    expect(first.progress.value, 0.5);
+    expect(second.url.value, isNull);
+    expect(second.title.value, '');
+    expect(second.progress.value, 0.0);
+    await sendEvent('onUrlChanged', <String, Object?>{'id': firstId, 'url': ''});
+    expect(first.url.value, isNull);
+    await sendEvent('onTitleChanged', <String, Object?>{'id': firstId, 'title': ''});
+    expect(first.title.value, '');
     await sendEvent('onHistoryChanged', <String, Object?>{
       'id': firstId,
       'canGoBack': true,
@@ -222,6 +257,7 @@ void main() {
     });
     await sendEvent('onNavigationCompleted', <String, Object?>{'id': firstId});
     expect(first.isNavigating.value, isFalse);
+    expect(first.progress.value, 1.0);
     await sendEvent('onNavigationStarted', <String, Object?>{'id': firstId});
     await sendEvent('onWebProcessTerminated', <String, Object?>{
       'id': firstId,
@@ -254,6 +290,184 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('navigation request callback decides asynchronously and handles errors', () async {
+    final webview = await WebkitWindow.create();
+    final id = nextId - 1;
+    calls.clear();
+
+    final seen = <WebkitNavigationRequest>[];
+    final completer = Completer<bool>();
+    var first = true;
+    FutureOr<bool> decide(WebkitNavigationRequest request) {
+      seen.add(request);
+      if (first) {
+        first = false;
+        return completer.future;
+      }
+      return request.url.startsWith('https://allow.test');
+    }
+
+    webview.setOnNavigationRequestCallback(decide);
+    // Replacing a non-null callback does not resend enablement.
+    webview.setOnNavigationRequestCallback(decide);
+    await pumpEventQueue();
+    expect(calls.map((MethodCall c) => c.method), <String>['setNavigationRequestEnabled']);
+    expect(argsOf(calls.single), <String, Object?>{'viewId': id, 'enabled': true});
+    calls.clear();
+
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 10,
+      'url': 'https://async.test/',
+      'isUserGesture': true,
+      'isNewWindow': false,
+    });
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 11,
+      'url': 'https://block.test/',
+      'isUserGesture': false,
+      'isNewWindow': true,
+    });
+    await pumpEventQueue();
+    // Only request 11 completed so far; request 10 is still waiting on completer.
+    expect(calls.map((MethodCall c) => c.method), <String>['completeNavigationRequest']);
+    expect(argsOf(calls.single), <String, Object?>{'viewId': id, 'requestId': 11, 'allow': false});
+
+    completer.complete(true);
+    await pumpEventQueue();
+    expect(argsOf(calls.last), <String, Object?>{'viewId': id, 'requestId': 10, 'allow': true});
+
+    expect(seen.map((WebkitNavigationRequest r) => r.url), <String>[
+      'https://async.test/',
+      'https://block.test/',
+    ]);
+    expect(seen[0].isUserGesture, isTrue);
+    expect(seen[0].isNewWindow, isFalse);
+    expect(seen[1].isUserGesture, isFalse);
+    expect(seen[1].isNewWindow, isTrue);
+
+    // Throwing (sync or async) cancels the navigation rather than letting it through.
+    calls.clear();
+    final reported = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    try {
+      webview.setOnNavigationRequestCallback((_) => throw StateError('boom'));
+      await sendEvent('onNavigationRequest', <String, Object?>{
+        'id': id,
+        'requestId': 12,
+        'url': 'https://error.test/',
+        'isUserGesture': false,
+        'isNewWindow': false,
+      });
+      await pumpEventQueue();
+
+      webview.setOnNavigationRequestCallback((_) async => throw StateError('async boom'));
+      await sendEvent('onNavigationRequest', <String, Object?>{
+        'id': id,
+        'requestId': 15,
+        'url': 'https://async-error.test/',
+        'isUserGesture': false,
+        'isNewWindow': false,
+      });
+      await pumpEventQueue();
+    } finally {
+      FlutterError.onError = previousOnError;
+    }
+    expect(reported, hasLength(2));
+    expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'requestId': 12, 'allow': false});
+    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 15, 'allow': false});
+
+    // Clearing the callback disables interception and allows requests that were on their way.
+    calls.clear();
+    webview.setOnNavigationRequestCallback(null);
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 13,
+      'url': 'https://after-clear.test/',
+      'isUserGesture': false,
+      'isNewWindow': false,
+    });
+    await pumpEventQueue();
+    expect(calls.map((MethodCall c) => c.method), <String>[
+      'setNavigationRequestEnabled',
+      'completeNavigationRequest',
+    ]);
+    expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'enabled': false});
+    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 13, 'allow': true});
+
+    // A callback that clears itself still resolves the current request with its return value.
+    calls.clear();
+    webview.setOnNavigationRequestCallback((WebkitNavigationRequest request) {
+      webview.setOnNavigationRequestCallback(null);
+      return false;
+    });
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 14,
+      'url': 'https://oneshot.test/',
+      'isUserGesture': false,
+      'isNewWindow': false,
+    });
+    await pumpEventQueue();
+    expect(calls.map((MethodCall c) => c.method), <String>[
+      'setNavigationRequestEnabled',
+      'setNavigationRequestEnabled',
+      'completeNavigationRequest',
+    ]);
+    expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'enabled': true});
+    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'enabled': false});
+    expect(argsOf(calls[2]), <String, Object?>{'viewId': id, 'requestId': 14, 'allow': false});
+
+    // Replacing callback A with B while A is pending lets A finish with its own decision while
+    // new requests go to B.
+    calls.clear();
+    final pendingA = Completer<bool>();
+    final seenB = <String>[];
+    webview.setOnNavigationRequestCallback((_) => pendingA.future);
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 16,
+      'url': 'https://a.test/',
+      'isUserGesture': false,
+      'isNewWindow': false,
+    });
+    webview.setOnNavigationRequestCallback((WebkitNavigationRequest r) {
+      seenB.add(r.url);
+      return true;
+    });
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 17,
+      'url': 'https://b.test/',
+      'isUserGesture': false,
+      'isNewWindow': false,
+    });
+    pendingA.complete(false);
+    await pumpEventQueue();
+    expect(seenB, <String>['https://b.test/']);
+    expect(argsOf(calls[0]), <String, Object?>{'viewId': id, 'enabled': true});
+    expect(argsOf(calls[1]), <String, Object?>{'viewId': id, 'requestId': 17, 'allow': true});
+    expect(argsOf(calls[2]), <String, Object?>{'viewId': id, 'requestId': 16, 'allow': false});
+
+    // Closing while a callback is pending suppresses the late reply.
+    calls.clear();
+    final pendingClose = Completer<bool>();
+    webview.setOnNavigationRequestCallback((_) => pendingClose.future);
+    await sendEvent('onNavigationRequest', <String, Object?>{
+      'id': id,
+      'requestId': 18,
+      'url': 'https://closing.test/',
+      'isUserGesture': false,
+      'isNewWindow': false,
+    });
+    await sendEvent('onWindowClose', <String, Object?>{'id': id});
+    pendingClose.complete(true);
+    await pumpEventQueue();
+    expect(calls, isEmpty);
+  });
+
   test('createHosted passes the host environment', () async {
     await WebkitWebviewPlatform.instance.createHosted(
       const WebkitConfiguration(title: 'embedded'),
@@ -266,7 +480,15 @@ void main() {
 
   test('clearAll reaches the plugin', () async {
     await WebkitWindow.clearAll();
-    expect(calls.single.method, 'clearAll');
+    await WebkitWindow.clearCookies();
+    await WebkitWindow.clearWebsiteData();
+    expect(calls.map((MethodCall c) => c.method), <String>[
+      'clearAll',
+      'clearCookies',
+      'clearWebsiteData',
+    ]);
+    expect(calls[1].arguments, isNull);
+    expect(calls[2].arguments, isNull);
   });
 
   test('embedding needs an embedder', () async {
